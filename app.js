@@ -49,8 +49,8 @@ const ERROR_MSG_PRIVACY_CONSENT = '개인정보 수집·이용에 동의하지 �
 const ERROR_MSG_MATERIAL_CONSENT = '재료 수령에 동의하지 않으시면 프로그램을 이용할 수 없습니다.';
 const ERROR_MSG_GUESTBOOK_REQUIRED =
   '방명록이 접수되지 않았습니다. 입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요. (1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
-const ERROR_MSG_DUPLICATE_BOOTH = '이미 해당 부스에 참여 완료하셨습니다. (중복 참여 불가)';
-const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료된 참가자입니다. (중복 등록 불가)';
+const ERROR_MSG_DUPLICATE_BOOTH = '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.';
+const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.';
 
 const SESSION_QR_KEY_PREFIX = 'gjyouth_party2026_qr_session_';
 const RANDOM_KEY_CHARSET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -813,6 +813,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const alreadyDidGuestbookBtn = document.getElementById('alreadyDidGuestbookBtn');
   const formSection = document.getElementById('formSection');
   const completeSection = document.getElementById('completeSection');
+  const duplicateSection = document.getElementById('duplicateSection');
+  const duplicateBoothName = document.getElementById('duplicateBoothName');
+  const duplicateTitle = document.getElementById('duplicateTitle');
+  const duplicateMessage = document.getElementById('duplicateMessage');
   const testModeBadge = document.getElementById('testModeBadge');
 
   // 대기 화면 요소
@@ -857,8 +861,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const organizationError = document.getElementById('organizationError');
   const formAlert = document.getElementById('formAlert');
 
-  // 완료 화면 요소
-  const alreadyCheckedBadge = document.getElementById('alreadyCheckedBadge');
+  // 완료 화면 요소 (최초 등록 성공 전용)
   const instructorCallout = document.getElementById('instructorCallout');
   const completeCalloutTag = document.getElementById('completeCalloutTag');
   const completeCalloutTitle = document.getElementById('completeCalloutTitle');
@@ -895,6 +898,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (guestbookRequiredSection) guestbookRequiredSection.classList.add('hidden');
     formSection.classList.add('hidden');
     completeSection.classList.add('hidden');
+    if (duplicateSection) duplicateSection.classList.add('hidden');
   }
 
   function syncOrganizationInputVisibility(categoryVal, shouldFocus = false) {
@@ -961,22 +965,48 @@ document.addEventListener('DOMContentLoaded', () => {
     invalidSection.classList.remove('hidden');
   }
 
-  function showCompleteScreen(info, isAlreadySubmitted = false) {
+  /**
+   * 중복 참여 불가 전용 안내 화면 (최초 등록 완료 화면 completeSection은 절대 표시하지 않음)
+   */
+  function showDuplicateScreen(booth, customMessage) {
+    stopOpenTimer();
+    hideAllSections();
+
+    const isGuestbook = normalizeQrType(booth && booth.qrType) === 'guestbook';
+    if (duplicateBoothName) {
+      duplicateBoothName.textContent = (booth && booth.boothName) || '';
+    }
+    if (duplicateTitle) {
+      duplicateTitle.innerHTML = isGuestbook
+        ? '이미 방명록 작성이 완료되었습니다.<br />중복 등록은 불가합니다.'
+        : '이미 출석(신청) 처리가 완료되었습니다.<br />중복 참여는 불가합니다.';
+    }
+    if (duplicateMessage) {
+      if (customMessage) {
+        duplicateMessage.textContent = customMessage;
+      } else {
+        duplicateMessage.innerHTML = isGuestbook
+          ? '방명록은 1인 1회만 작성하실 수 있습니다.<br />체험 부스에 참여하시려면 각 부스의 QR코드를 스캔해 주세요.'
+          : '부스당 1인 1회만 참여하실 수 있습니다.<br />다른 체험 부스에 참여하시려면 해당 부스의 QR코드를 새로 스캔해 주세요.';
+      }
+    }
+
+    if (duplicateSection) {
+      duplicateSection.classList.remove('hidden');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /**
+   * 최초 출석/방명록 등록 성공 시에만 노출되는 강사님 확인용 완료 화면
+   */
+  function showCompleteScreen(info) {
     stopOpenTimer();
     hideAllSections();
 
     const isGuestbook =
       normalizeQrType(info.qrType || (currentBooth && currentBooth.qrType)) === 'guestbook';
     const progTime = info.programTime || (currentBooth && currentBooth.programTime) || '';
-
-    if (isAlreadySubmitted) {
-      alreadyCheckedBadge.textContent = isGuestbook
-        ? '이미 이 기기에서 방명록 작성이 완료되었습니다'
-        : '이미 이 기기에서 출석 등록이 완료된 부스입니다';
-      alreadyCheckedBadge.classList.remove('hidden');
-    } else {
-      alreadyCheckedBadge.classList.add('hidden');
-    }
 
     if (isGuestbook) {
       if (instructorCallout) instructorCallout.classList.add('instructor-callout--guestbook');
@@ -1028,10 +1058,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function showFormOrReceipt(booth) {
     stopOpenTimer();
 
-    // 코드별 1기기 1회 중복 출석/작성 체크 (checked_in_${boothCode})
+    // 코드별 1기기 1회 중복 출석/작성 체크: 중복 시 완료 화면 대신 중복 불가 전용 안내 화면만 표시
     const prevRecord = getBoothCheckedInRecord(booth.code);
     if (prevRecord) {
-      showCompleteScreen(prevRecord, true);
+      showDuplicateScreen(booth);
       return;
     }
 
@@ -1479,12 +1509,12 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // 부스별 기기 중복 제출 재확인 (1차: 기기 단위)
+    // 부스별 기기 중복 제출 재확인 (1차: 기기 단위 -> 완료 화면 대신 중복 불가 화면만 단독 표시)
     const existingLocal = getBoothCheckedInRecord(currentBooth.code);
     if (existingLocal) {
       const isGuestbookMode = normalizeQrType(currentBooth.qrType) === 'guestbook';
       window.alert(isGuestbookMode ? ERROR_MSG_DUPLICATE_GUESTBOOK : ERROR_MSG_DUPLICATE_BOOTH);
-      showCompleteScreen(existingLocal, true);
+      showDuplicateScreen(currentBooth);
       return;
     }
 
@@ -1501,8 +1531,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 부스별 참가자 고유 식별값 기준 1차 중복 차단 (localStorage)
     if (!isGuestbook && hasLocalParticipantBoothRecord(currentBooth.code, localParticipantId)) {
-      showFormAlert(ERROR_MSG_DUPLICATE_BOOTH);
       window.alert(ERROR_MSG_DUPLICATE_BOOTH);
+      showDuplicateScreen(currentBooth);
       return;
     }
 
@@ -1530,25 +1560,19 @@ document.addEventListener('DOMContentLoaded', () => {
       if (result.status === 'before_open_time') {
         showWaitingScreenWithTimer(currentBooth);
         return;
-      }
-
-      if (result.status === 'guestbook_required') {
+      } else if (result.status === 'guestbook_required') {
         const msg = result.message || ERROR_MSG_GUESTBOOK_REQUIRED;
         showFormAlert(msg);
         window.alert(msg);
         return;
-      }
-
-      if (result.status === 'duplicate') {
+      } else if (result.status === 'duplicate' || result.isDuplicate === true) {
         const msg =
           result.message ||
           (isGuestbook ? ERROR_MSG_DUPLICATE_GUESTBOOK : ERROR_MSG_DUPLICATE_BOOTH);
-        showFormAlert(msg);
         window.alert(msg);
+        showDuplicateScreen(currentBooth);
         return;
-      }
-
-      if (result.status === 'success') {
+      } else if (result.status === 'success') {
         const resData = result.data || {};
         const kstNow = getKstDateTimeParts();
         const checkedDate = resData.attendanceDate || kstNow.date;
@@ -1588,7 +1612,8 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         }
 
-        showCompleteScreen(receipt, false);
+        // 최초 신규 등록 성공 시에만 강사 확인용 완료 화면 표시
+        showCompleteScreen(receipt);
         return;
       }
 

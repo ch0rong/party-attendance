@@ -335,12 +335,8 @@
       </form>
     </section>
 
-    <!-- 5. 출석 완료 및 강사 확인 화면 (기출석 재방문 포함) -->
+    <!-- 5. 최초 출석 완료 및 강사 확인 화면 (신규 등록 성공 시에만 노출) -->
     <section id="completeSection" class="card state-card complete-card hidden" aria-live="polite">
-      <div id="alreadyCheckedBadge" class="already-badge hidden">
-        이미 이 기기에서 출석 등록이 완료된 부스입니다
-      </div>
-
       <div class="state-icon state-icon--success state-icon--lg" aria-hidden="true">
         <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="20 6 9 17 4 12"></polyline>
@@ -384,6 +380,31 @@
 
       <p id="completeFootnote" class="complete-footnote">
         다른 체험 부스에 참여하실 경우 해당 부스의 QR코드를 새로 스캔해 출석해 주세요.
+      </p>
+    </section>
+
+    <!-- 6. 중복 참여 불가 전용 안내 화면 (완료 화면과 완전 분리) -->
+    <section id="duplicateSection" class="card state-card duplicate-card hidden" aria-live="assertive">
+      <span class="event-kicker">2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+      <h1 id="duplicateBoothName" class="waiting-booth-name"></h1>
+
+      <div class="state-icon state-icon--error state-icon--lg" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+        </svg>
+      </div>
+
+      <div class="duplicate-callout" role="alert">
+        <span class="duplicate-callout-tag">중복 참여 불가</span>
+        <h2 id="duplicateTitle" class="duplicate-callout-title">
+          이미 출석(신청) 처리가 완료되었습니다.<br />중복 참여는 불가합니다.
+        </h2>
+      </div>
+
+      <p id="duplicateMessage" class="state-message">
+        부스당 1인 1회만 참여하실 수 있습니다.<br />
+        다른 체험 부스에 참여하시려면 해당 부스의 QR코드를 새로 스캔해 주세요.
       </p>
     </section>
   </main>

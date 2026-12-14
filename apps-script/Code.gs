@@ -76,8 +76,8 @@ const ALLOWED_GENDERS = ['여', '남'];
 const ORG_CATEGORY_VALUE = '기관/단체';
 const ERROR_MSG_GUESTBOOK_REQUIRED =
   '방명록이 접수되지 않았습니다. 입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요. (1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
-const ERROR_MSG_DUPLICATE_BOOTH = '이미 해당 부스에 참여 완료하셨습니다. (중복 참여 불가)';
-const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료된 참가자입니다. (중복 등록 불가)';
+const ERROR_MSG_DUPLICATE_BOOTH = '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.';
+const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.';
 
 const NAME_BLACKLIST = [
   '홍길동',
@@ -943,6 +943,7 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
       ) {
         return createJsonResponse({
           status: 'duplicate',
+          isDuplicate: true,
           message: isGuestbook ? ERROR_MSG_DUPLICATE_GUESTBOOK : ERROR_MSG_DUPLICATE_BOOTH,
         });
       }

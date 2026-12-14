@@ -705,6 +705,45 @@ textarea {
   word-break: keep-all;
 }
 
+/* Duplicate Blocked Screen (중복 참여 불가 전용 안내 화면 - 완료 화면과 완전 구분) */
+.duplicate-card {
+  padding: 26px 18px;
+  border: 2px solid var(--color-danger-border);
+  background: linear-gradient(180deg, #fef2f2 0%, #ffffff 34%);
+}
+
+.duplicate-card .state-icon--error {
+  margin-top: 12px;
+  border: 2px solid var(--color-danger-border);
+}
+
+.duplicate-callout {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  color: #ffffff;
+  border-radius: var(--radius-md);
+  padding: 16px 14px;
+  margin-bottom: 16px;
+  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.22);
+}
+
+.duplicate-callout-tag {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background-color: rgba(255, 255, 255, 0.22);
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.duplicate-callout-title {
+  font-size: 1.08rem;
+  line-height: 1.42;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+  color: #ffffff;
+}
+
 /* ==========================================================================
    Form Elements
    ========================================================================== */
