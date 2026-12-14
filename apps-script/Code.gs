@@ -68,6 +68,7 @@ const DEFAULT_OPEN_TIME = '15:30';
 const CODE_PREFIX = 'gjyouth-';
 
 const ADMIN_PASSWORD_PROPERTY_KEY = 'ADMIN_PASSWORD';
+const SPREADSHEET_ID_PROPERTY_KEY = 'SPREADSHEET_ID';
 const DEFAULT_ADMIN_PASSWORD = '1234';
 
 const ALLOWED_YOUTH_CATEGORIES = ['거주', '재직', '재학', '활동', '기관/단체'];
@@ -300,10 +301,31 @@ function ensureParticipantGenderColumn(sheet, headers) {
 }
 
 /**
+ * 연결된 구글 스프레드시트 반환
+ * - 1순위: 스크립트 속성(SPREADSHEET_ID)이 등록되어 있으면 해당 ID의 시트 오픈 (독립 Apps Script 지원)
+ * - 2순위: 현재 바인딩된 활성 스프레드시트(getActiveSpreadsheet) 사용
+ */
+function getTargetSpreadsheet() {
+  const propId = String(
+    PropertiesService.getScriptProperties().getProperty(SPREADSHEET_ID_PROPERTY_KEY) || ''
+  ).trim();
+  if (propId) {
+    return SpreadsheetApp.openById(propId);
+  }
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (!active) {
+    throw new Error(
+      '연결된 구글 스프레드시트를 찾을 수 없습니다. 구글 시트의 [확장 프로그램 → Apps Script]에서 실행하거나, 프로젝트 설정의 스크립트 속성에 SPREADSHEET_ID를 등록해 주세요.'
+    );
+  }
+  return active;
+}
+
+/**
  * 시트 조회 또는 자동 생성 (첫 행 헤더 스타일링 및 고정)
  */
 function getOrCreateSheet(sheetName, headers) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getTargetSpreadsheet();
   let sheet = ss.getSheetByName(sheetName);
 
   if (!sheet) {
@@ -687,7 +709,7 @@ function handleUpdateBooth(payload) {
 
   // 프로그램명이 변경된 경우 기존 프로그램 시트 탭 이름도 안전하게 동기화
   if (originalQrType === 'program' && qrType === 'program' && originalBoothName !== boothName) {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const ss = getTargetSpreadsheet();
     const oldSheetName = buildProgramSheetName(originalBoothName, code);
     const newSheetName = buildProgramSheetName(boothName, code);
     const oldSheet = ss.getSheetByName(oldSheetName);
@@ -1048,7 +1070,7 @@ function rowToBoothAttendanceEntry(row, sheetName, rowIndex) {
 }
 
 function getAllProgramAttendanceSheets() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getTargetSpreadsheet();
   const sheets = ss.getSheets();
   const matched = [];
   for (var i = 0; i < sheets.length; i++) {
@@ -1411,7 +1433,7 @@ function handleUpdateBoothEntry(payload, serverNow) {
     return createJsonResponse({ status: 'error', message: validated.message });
   }
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getTargetSpreadsheet();
   const sheet = ss.getSheetByName(sheetName);
   if (!sheet || rowIndex > sheet.getLastRow()) {
     return createJsonResponse({
@@ -1513,7 +1535,7 @@ function handleDeleteBoothEntry(payload) {
     });
   }
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getTargetSpreadsheet();
   const sheet = ss.getSheetByName(sheetName);
   if (!sheet || rowIndex > sheet.getLastRow()) {
     return createJsonResponse({
