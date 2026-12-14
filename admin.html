@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>부스별 출석 QR 관리 | 2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- 상단 헤더 (로고 이미지 중앙 정렬) -->
+  <header class="site-header">
+    <div class="header-inner">
+      <a
+        href="https://www.gj-youth.or.kr"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="brand-link"
+        aria-label="광주시 청년지원센터 홈페이지 바로가기"
+      >
+        <img
+          src="./assets/images/logo.png"
+          alt="광주시 청년지원센터 로고"
+          class="brand-logo"
+          onerror="this.style.display='none'"
+        />
+      </a>
+    </div>
+  </header>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="main-container main-container--admin">
+    <!-- 행사 안내 상단 배너 -->
+    <section class="party-banner" aria-label="행사 개요">
+      <span class="party-banner-chip">2026.12.16(수) 16:00~21:00</span>
+      <h1 class="party-banner-title">연말 네트워킹 파티 &lt;응답하라 더누림&gt;</h1>
+      <p class="party-banner-sub">부스별 출석부 QR코드 발급 · 방명록 및 부스별 신청 현황 통합 관리</p>
+    </section>
+
+    <!-- 1. 관리자 비밀번호 확인 창 -->
+    <section id="authSection" class="card auth-card">
+      <div class="card-header">
+        <div class="card-title-row">
+          <h2 class="card-title">관리자 인증</h2>
+          <span id="authTestModeBadge" class="badge badge--test hidden">테스트 모드</span>
+        </div>
+        <p class="card-subtitle">부스별 QR코드 생성 및 관리를 위해 관리자 비밀번호를 입력해주세요.</p>
+      </div>
+
+      <form id="authForm" class="form-stack" novalidate>
+        <div class="form-group">
+          <label for="adminPasswordInput" class="form-label">관리자 비밀번호</label>
+          <input
+            type="password"
+            id="adminPasswordInput"
+            class="form-input"
+            placeholder="비밀번호를 입력하세요"
+            autocomplete="current-password"
+            required
+          />
+          <p id="authError" class="field-error" role="alert"></p>
+        </div>
+        <button type="submit" id="authSubmitBtn" class="btn btn--primary btn--full">확인</button>
+      </form>
+    </section>
+
+    <!-- 2. 관리자 대시보드 (인증 통과 후 표시) -->
+    <div id="adminDashboard" class="hidden">
+      <!-- 상단 탭 네비게이션 -->
+      <nav class="admin-tabs" role="tablist" aria-label="관리자 메뉴">
+        <button
+          type="button"
+          id="tabBtnQr"
+          class="admin-tab-btn is-active"
+          role="tab"
+          aria-selected="true"
+          aria-controls="tabPanelQr"
+          data-tab="qr"
+        >
+          <span>QR 코드 생성기</span>
+        </button>
+        <button
+          type="button"
+          id="tabBtnGuestbook"
+          class="admin-tab-btn"
+          role="tab"
+          aria-selected="false"
+          aria-controls="tabPanelGuestbook"
+          data-tab="guestbook"
+        >
+          <span>방명록 현황 및 수정</span>
+          <span id="tabGuestbookCount" class="tab-count-pill">0</span>
+        </button>
+        <button
+          type="button"
+          id="tabBtnBooths"
+          class="admin-tab-btn"
+          role="tab"
+          aria-selected="false"
+          aria-controls="tabPanelBooths"
+          data-tab="booths"
+        >
+          <span>부스별 신청 현황</span>
+          <span id="tabBoothsCount" class="tab-count-pill">0</span>
+        </button>
+      </nav>
+
+      <!-- 현황 탭 공통 실시간 새로고침 컨트롤 바 (탭 2·3 활성화 시 표시) -->
+      <div id="dashboardControlBar" class="dashboard-control-bar hidden">
+        <div class="control-bar-left">
+          <span id="autoRefreshIndicator" class="auto-refresh-pill">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="autoRefreshText">1분 자동 갱신 중</span>
+          </span>
+          <button type="button" id="seedSampleDataBtn" class="btn btn--secondary btn--xs hidden">
+            테스트 샘플 채우기
+          </button>
+        </div>
+        <div class="control-bar-right">
+          <span id="lastUpdatedTime" class="last-updated-text">최근 업데이트: --:--:--</span>
+          <button type="button" id="refreshDashboardBtn" class="btn btn--secondary btn--sm refresh-btn">
+            <svg class="refresh-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            <span id="refreshDashboardBtnText">새로고침</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 대시보드 작업 피드백 알림 (수정/동기화/오류 결과 표시) -->
+      <div id="dashboardFeedbackBanner" class="alert hidden" role="status" aria-live="polite"></div>
+
+      <!-- ================================================================ -->
+      <!-- 탭 1: QR 코드 생성기 (기존 기능 유지)                             -->
+      <!-- ================================================================ -->
+      <div id="tabPanelQr" class="admin-tab-panel" role="tabpanel" aria-labelledby="tabBtnQr">
+      <!-- 부스별 QR 생성 / 수정 카드 -->
+      <section id="boothFormCard" class="card">
+        <div id="editModeBanner" class="edit-mode-banner hidden" role="status">
+          <div class="edit-mode-text">
+            <strong>부스 정보 수정 모드 (<span id="editModeCodeLabel"></span>)</strong>
+            저장하면 변경된 부스명·날짜·활성화 시각이 반영된 새 QR코드가 발급됩니다.
+          </div>
+          <button type="button" id="cancelEditBtn" class="btn btn--secondary btn--sm">수정 취소</button>
+        </div>
+
+        <div class="card-header">
+          <div class="card-title-row">
+            <h2 id="boothFormTitle" class="card-title">새 부스 QR코드 생성</h2>
+            <span id="testModeBadge" class="badge badge--test hidden">테스트 모드</span>
+          </div>
+          <p id="boothFormSubtitle" class="card-subtitle">
+            부스명, 행사 날짜, 고유 코드, 활성화 시작 시각을 입력해 부스 전용 출석 QR코드를 발급합니다.
+          </p>
+        </div>
+
+        <form id="createBoothForm" class="form-stack" novalidate>
+          <!-- 0) QR 유형 선택 (프로그램 출석부 / 방명록) -->
+          <div class="form-group">
+            <span class="form-label">
+              QR 유형 <span class="required-mark" aria-hidden="true">*</span>
+            </span>
+            <div id="qrTypeGroup" class="radio-btn-grid radio-btn-grid--2" role="radiogroup" aria-label="QR 유형 선택">
+              <label class="radio-btn-item">
+                <input type="radio" name="qrType" value="program" checked />
+                <span>프로그램 (출석부)</span>
+              </label>
+              <label class="radio-btn-item">
+                <input type="radio" name="qrType" value="guestbook" />
+                <span>방명록</span>
+              </label>
+            </div>
+            <p id="qrTypeHelp" class="form-help">
+              프로그램(출석부): 체험 재료 수령 동의 포함 · 구글 시트에 프로그램별 개별 탭(출석_&lt;프로그램명&gt;)이 자동 생성되어 저장됩니다.
+            </p>
+          </div>
+
+          <!-- 1) 부스명 / 프로그램명 (또는 방명록 명칭) -->
+          <div class="form-group">
+            <label for="inputBoothName" id="labelBoothName" class="form-label">
+              부스명 / 프로그램명 <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="inputBoothName"
+              class="form-input"
+              placeholder="예: 크리스마스 무드등 만들기 부스"
+              maxlength="60"
+              required
+            />
+          </div>
+
+          <!-- 2) 날짜 & 3) 활성화 시작 시각 -->
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="inputEventDate" class="form-label">
+                행사 날짜 <span class="required-mark" aria-hidden="true">*</span>
+              </label>
+              <input
+                type="date"
+                id="inputEventDate"
+                class="form-input form-input--date"
+                value="2026-12-16"
+                required
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="inputOpenTime" class="form-label">
+                코드 활성화 시작 시각 (24시간제, KST) <span class="required-mark" aria-hidden="true">*</span>
+              </label>
+              <input
+                type="text"
+                id="inputOpenTime"
+                class="form-input form-input--date"
+                value="15:30"
+                inputmode="numeric"
+                maxlength="10"
+                placeholder="예: 15:30, 19:00"
+                autocomplete="off"
+                required
+              />
+            </div>
+          </div>
+
+          <!-- 3-2) 프로그램 / 방명록 운영 시간 (안내 표시용) -->
+          <div class="form-group">
+            <label for="inputStartTime" id="labelProgramTime" class="form-label">
+              프로그램 시간 <span class="optional-mark">(24시간제 수기 입력 · 참가자 화면 및 QR 이미지 안내 표시용)</span>
+            </label>
+            <div class="time-range-row">
+              <input
+                type="text"
+                id="inputStartTime"
+                class="form-input form-input--date"
+                value="16:00"
+                inputmode="numeric"
+                maxlength="10"
+                placeholder="시작 (예: 16:00, 19:00)"
+                autocomplete="off"
+                aria-label="시작 시각 (24시간제)"
+              />
+              <span class="time-range-sep" aria-hidden="true">~</span>
+              <input
+                type="text"
+                id="inputEndTime"
+                class="form-input form-input--date"
+                value="18:00"
+                inputmode="numeric"
+                maxlength="10"
+                placeholder="종료 (예: 18:00, 21:00)"
+                autocomplete="off"
+                aria-label="종료 시각 (24시간제)"
+              />
+            </div>
+            <p class="form-help">
+              24시간제로 직접 입력하세요 (예: 12:00, 13:00, 19:00, 21:00 · 19시 또는 1900 입력 시 자동 변환). QR 접근 제한은 위 '코드 활성화 시작 시각' 기준으로만 적용됩니다.
+            </p>
+          </div>
+
+          <!-- 4) 부스 고유 코드 (gjyouth- 접두사) -->
+          <div class="form-group">
+            <label for="inputBoothCodeSuffix" class="form-label">
+              부스 고유 코드 <span class="required-mark" aria-hidden="true">*</span>
+              <span class="optional-mark">(접두사 gjyouth- 자동 포함)</span>
+            </label>
+            <div class="code-prefix-row">
+              <div class="code-prefix-group">
+                <span class="code-prefix-addon" aria-hidden="true">gjyouth-</span>
+                <input
+                  type="text"
+                  id="inputBoothCodeSuffix"
+                  class="form-input code-prefix-input"
+                  placeholder="예: BOOTH01 또는 자동생성"
+                  maxlength="24"
+                  autocomplete="off"
+                  required
+                />
+              </div>
+              <button type="button" id="regenBoothCodeBtn" class="btn btn--secondary btn--sm">
+                자동 생성
+              </button>
+            </div>
+            <p class="form-help">
+              영문 대소문자·숫자·하이픈(-)만 입력할 수 있으며, 참가자 기기 중복 출석 체크는 이 부스 고유 코드별로 독립 적용됩니다.
+            </p>
+          </div>
+
+          <!-- 에러 알림 -->
+          <div id="createAlert" class="alert alert--danger hidden" role="alert"></div>
+
+          <!-- 제출 버튼 -->
+          <div class="form-actions-row">
+            <button type="button" id="cancelEditBottomBtn" class="btn btn--secondary hidden">
+              수정 취소
+            </button>
+            <button type="submit" id="createBoothBtn" class="btn btn--primary btn--full">
+              부스 QR코드 생성 및 저장
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 생성 / 수정 완료 QR 결과 카드 -->
+      <section id="createdResultSection" class="card result-card hidden" aria-live="polite">
+        <div class="result-header">
+          <h2 class="result-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <span id="resultTitleText">부스 QR코드가 생성되었습니다</span>
+          </h2>
+          <span id="resultCodeBadge" class="badge badge--code"></span>
+        </div>
+
+        <div class="qr-result-grid">
+          <!-- QR 미리보기 -->
+          <div class="qr-preview-panel">
+            <div class="qr-canvas-wrap">
+              <canvas id="resultQrCanvas" width="240" height="240" aria-label="생성된 부스 출석 QR코드"></canvas>
+              <img id="resultQrFallbackImg" class="qr-fallback-img hidden" alt="생성된 부스 출석 QR코드" />
+            </div>
+            <p id="resultQrCaption" class="qr-caption"></p>
+            <button type="button" id="downloadResultQrBtn" class="btn btn--primary btn--sm btn--full">
+              QR 이미지 저장 (PNG)
+            </button>
+          </div>
+
+          <!-- 부스 요약 및 URL -->
+          <div class="qr-info-panel">
+            <div class="summary-box" style="margin-top: 0;">
+              <div class="summary-row">
+                <span class="summary-key">행사명</span>
+                <span class="summary-val">연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+              </div>
+              <div class="summary-row">
+                <span class="summary-key">QR 유형</span>
+                <span id="resultQrType" class="summary-val"></span>
+              </div>
+              <div class="summary-row">
+                <span id="resultNameKey" class="summary-key">부스명</span>
+                <span id="resultBoothName" class="summary-val"></span>
+              </div>
+              <div class="summary-row">
+                <span class="summary-key">행사 날짜</span>
+                <span id="resultEventDate" class="summary-val"></span>
+              </div>
+              <div id="resultProgramTimeRow" class="summary-row">
+                <span class="summary-key">운영 시간</span>
+                <span id="resultProgramTime" class="summary-val"></span>
+              </div>
+              <div class="summary-row">
+                <span class="summary-key">활성화 시작</span>
+                <span id="resultOpenTime" class="summary-val"></span>
+              </div>
+            </div>
+
+            <div class="link-box">
+              <input
+                type="text"
+                id="resultUrlInput"
+                class="link-input"
+                readonly
+                aria-label="부스 출석 전용 URL"
+              />
+              <button type="button" id="copyResultUrlBtn" class="btn btn--primary btn--sm">
+                링크 복사
+              </button>
+            </div>
+
+            <div class="result-actions">
+              <a
+                id="openResultUrlLink"
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn--secondary btn--sm"
+              >
+                출석 페이지 미리보기
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 생성된 부스 목록 카드 -->
+      <section class="card">
+        <div class="section-header section-header--wrap">
+          <div>
+            <h2 class="card-title" style="margin-bottom: 2px;">생성된 부스 QR 목록</h2>
+            <p class="card-subtitle">발급된 부스별 출석 QR코드를 확인·저장하거나 링크를 복사할 수 있습니다.</p>
+          </div>
+          <div class="table-header-actions">
+            <button type="button" id="refreshListBtn" class="btn btn--secondary btn--sm">
+              새로고침
+            </button>
+            <button type="button" id="deleteAllBoothsBtn" class="btn btn--danger-outline btn--sm" disabled>
+              전체 삭제
+            </button>
+          </div>
+        </div>
+
+        <div id="boothListLoading" class="empty-state hidden">
+          부스 목록을 불러오는 중입니다...
+        </div>
+
+        <div id="boothListError" class="alert alert--danger hidden" role="alert"></div>
+
+        <div id="boothListContainer" class="program-list"></div>
+      </section>
+      </div><!-- /#tabPanelQr -->
+
+      <!-- ================================================================ -->
+      <!-- 탭 2: 방명록(입장 등록) 현황 및 수정                              -->
+      <!-- ================================================================ -->
+      <div id="tabPanelGuestbook" class="admin-tab-panel hidden" role="tabpanel" aria-labelledby="tabBtnGuestbook">
+        <!-- 상단 요약 KPI 카드 (전체 인원 / 청년·청년외 비율 / 여·남 비율) -->
+        <section class="stats-grid stats-grid--3" aria-label="방명록 통계 요약">
+          <div class="stat-card stat-card--primary">
+            <span class="stat-label">전체 입장 인원</span>
+            <strong id="gbStatTotal" class="stat-value">0명</strong>
+            <span id="gbStatSub" class="stat-sub">방명록 등록 기준</span>
+          </div>
+          <div class="stat-card stat-card--mint">
+            <span class="stat-label">청년 / 청년외 비율</span>
+            <strong id="gbStatYouthRatio" class="stat-value">0% / 0%</strong>
+            <span id="gbStatYouthDetail" class="stat-sub">청년 0명 · 청년외 0명</span>
+          </div>
+          <div class="stat-card stat-card--rose">
+            <span class="stat-label">여 / 남 비율</span>
+            <strong id="gbStatGenderRatio" class="stat-value">0% / 0%</strong>
+            <span id="gbStatGenderDetail" class="stat-sub">여 0명 · 남 0명</span>
+          </div>
+        </section>
+
+        <!-- 방명록 명단 조회 및 수정 카드 -->
+        <section class="card">
+          <div class="section-header section-header--wrap">
+            <div>
+              <h2 class="card-title" style="margin-bottom: 2px;">방명록(입장 등록) 명단</h2>
+              <p class="card-subtitle">
+                오타·생년월일·성별 수정 시 기존에 기록된 부스 출석부 정보도 함께 자동 동기화됩니다.
+              </p>
+            </div>
+            <span id="gbFilteredCount" class="count-summary-badge">표시 중 0명</span>
+          </div>
+
+          <!-- 빠른 검색 바 -->
+          <div class="search-bar-single">
+            <div class="quick-search-box" id="gbSearchBox">
+              <svg class="quick-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="text"
+                id="gbSearchInput"
+                class="quick-search-input"
+                placeholder="이름 또는 생년월일(예: 홍길동, 1998-05-12, 980512)로 빠른 검색..."
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="방명록 참가자 빠른 검색"
+              />
+              <div class="quick-search-controls">
+                <span id="gbSearchKbdHint" class="search-kbd-hint" title="단축키: / 또는 Ctrl+K">
+                  <kbd>/</kbd>
+                  <kbd>Ctrl+K</kbd>
+                </span>
+                <span id="gbSearchResultBadge" class="search-result-badge hidden" aria-live="polite">검색 결과: 0건</span>
+                <button type="button" id="gbSearchClearBtn" class="search-clear-btn hidden" aria-label="검색어 초기화">
+                  &times; 초기화
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="gbLoadingState" class="empty-state hidden">
+            방명록 데이터를 불러오는 중입니다...
+          </div>
+          <div id="gbErrorState" class="alert alert--danger hidden" role="alert"></div>
+
+          <div id="gbTableWrap" class="table-responsive">
+            <table class="data-table" aria-label="방명록 참가자 명단">
+              <thead>
+                <tr>
+                  <th class="col-num">연번</th>
+                  <th>방문일시</th>
+                  <th>성명</th>
+                  <th class="col-center">성별</th>
+                  <th>생년월일</th>
+                  <th>청년여부</th>
+                  <th>광주시청년구분</th>
+                  <th>기관/단체명</th>
+                  <th class="col-center">동의</th>
+                  <th class="col-action">관리</th>
+                </tr>
+              </thead>
+              <tbody id="gbTableBody"></tbody>
+            </table>
+          </div>
+          <div id="gbEmptyState" class="empty-state empty-state--action hidden">
+            <p id="gbEmptyStateText">조건에 해당하는 방명록 기록이 없습니다.</p>
+            <button type="button" id="gbEmptyResetBtn" class="btn btn--secondary btn--sm hidden">
+              검색 초기화
+            </button>
+          </div>
+        </section>
+      </div><!-- /#tabPanelGuestbook -->
+
+      <!-- ================================================================ -->
+      <!-- 탭 3: 부스별 참가자 신청 현황                                     -->
+      <!-- ================================================================ -->
+      <div id="tabPanelBooths" class="admin-tab-panel hidden" role="tabpanel" aria-labelledby="tabBtnBooths">
+        <!-- 부스별 요약 현황판 -->
+        <section class="card">
+          <div class="section-header section-header--wrap">
+            <div>
+              <h2 class="card-title" style="margin-bottom: 2px;">부스별 신청(출석) 현황판</h2>
+              <p class="card-subtitle">
+                부스 카드를 클릭하면 해당 부스 참가자 명단만 필터링하여 확인할 수 있습니다.
+              </p>
+            </div>
+            <span id="boothTotalSummaryBadge" class="count-summary-badge">전체 0건</span>
+          </div>
+
+          <div id="boothSummaryCards" class="booth-summary-grid"></div>
+        </section>
+
+        <!-- 부스별 상세 명단 테이블 -->
+        <section class="card">
+          <div class="section-header section-header--wrap">
+            <div>
+              <h2 id="boothTableTitle" class="card-title" style="margin-bottom: 2px;">전체 부스 참가자 명단</h2>
+              <p class="card-subtitle">
+                오타 수정 및 잘못 등록된 중복 건 정리(수정/삭제) · 연번/성별/생년월일/청년구분/이름 엑셀 추출 지원
+              </p>
+            </div>
+            <div class="table-header-actions">
+              <span id="boothFilteredCount" class="count-summary-badge">표시 중 0건</span>
+              <button
+                type="button"
+                id="boothCopyTableBtn"
+                class="btn btn--secondary btn--sm"
+                title="연번, 성별, 생년월일, 광주시 청년구분, 이름 순으로 복사 (엑셀 바로 붙여넣기)"
+              >
+                내용 복사
+              </button>
+              <button
+                type="button"
+                id="boothExportExcelBtn"
+                class="btn btn--excel btn--sm"
+                title="연번, 성별, 생년월일, 광주시 청년구분, 이름 엑셀(.xlsx) 다운로드"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>엑셀 다운로드</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 빠른 검색 바 -->
+          <div class="search-bar-single">
+            <div class="quick-search-box" id="boothSearchBox">
+              <svg class="quick-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="text"
+                id="boothSearchInput"
+                class="quick-search-input"
+                placeholder="이름 또는 생년월일(예: 홍길동, 1998-05-12, 980512)로 빠른 검색..."
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="부스별 참가자 빠른 검색"
+              />
+              <div class="quick-search-controls">
+                <span id="boothSearchKbdHint" class="search-kbd-hint" title="단축키: / 또는 Ctrl+K">
+                  <kbd>/</kbd>
+                  <kbd>Ctrl+K</kbd>
+                </span>
+                <span id="boothSearchResultBadge" class="search-result-badge hidden" aria-live="polite">검색 결과: 0건</span>
+                <button type="button" id="boothSearchClearBtn" class="search-clear-btn hidden" aria-label="검색어 초기화">
+                  &times; 초기화
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="boothLoadingState" class="empty-state hidden">
+            부스별 출석 데이터를 불러오는 중입니다...
+          </div>
+          <div id="boothErrorState" class="alert alert--danger hidden" role="alert"></div>
+
+          <div id="boothTableWrap" class="table-responsive">
+            <table class="data-table" aria-label="부스별 참가자 신청 명단">
+              <thead>
+                <tr>
+                  <th class="col-num">연번</th>
+                  <th>출석일시</th>
+                  <th>부스명</th>
+                  <th>성명</th>
+                  <th class="col-center">성별</th>
+                  <th>생년월일</th>
+                  <th>청년여부</th>
+                  <th>광주시청년구분</th>
+                  <th>기관/단체명</th>
+                  <th class="col-center">개인정보</th>
+                  <th class="col-center">재료수령</th>
+                  <th class="col-action">관리</th>
+                </tr>
+              </thead>
+              <tbody id="boothTableBody"></tbody>
+            </table>
+          </div>
+          <div id="boothEmptyState" class="empty-state empty-state--action hidden">
+            <p id="boothEmptyStateText">조건에 해당하는 부스 출석 기록이 없습니다.</p>
+            <button type="button" id="boothEmptyResetBtn" class="btn btn--secondary btn--sm hidden">
+              검색 초기화
+            </button>
+          </div>
+        </section>
+      </div><!-- /#tabPanelBooths -->
+    </div>
+  </main>
+
+  <!-- 목록 내 개별 QR코드 보기 모달 -->
+  <div id="qrPreviewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="modal-dialog qr-modal-dialog">
+      <div class="modal-header">
+        <h2 id="qrModalTitle" class="modal-title">부스 출석 QR코드</h2>
+        <button type="button" id="closeQrModalBtn" class="modal-close-btn" aria-label="닫기">&times;</button>
+      </div>
+      <p id="qrModalSubtitle" class="modal-desc"></p>
+      <div class="qr-canvas-wrap qr-canvas-wrap--modal">
+        <canvas id="modalQrCanvas" width="260" height="260" aria-label="부스 출석 QR코드"></canvas>
+        <img id="modalQrFallbackImg" class="qr-fallback-img hidden" alt="부스 출석 QR코드" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="modalCopyUrlBtn" class="btn btn--secondary">링크 복사</button>
+        <button type="button" id="modalDownloadQrBtn" class="btn btn--primary">PNG 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 참가자 정보 수정 모달 (방명록 연동 수정 / 부스 출석부 수정 공용) -->
+  <div id="participantEditModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-dialog edit-modal-dialog">
+      <div class="modal-header">
+        <h2 id="editModalTitle" class="modal-title">참가자 정보 수정</h2>
+        <button type="button" id="closeEditModalBtn" class="modal-close-btn" aria-label="닫기">&times;</button>
+      </div>
+
+      <div id="editModalSyncNotice" class="sync-notice-box">
+        저장 시 방명록 시트뿐만 아니라 기존에 이미 기록된 부스별 출석부 시트의 해당 참가자 정보도 함께 일괄 동기화됩니다.
+      </div>
+
+      <div id="editModalMeta" class="edit-modal-meta"></div>
+
+      <form id="participantEditForm" class="form-stack form-stack--compact" novalidate>
+        <div class="form-grid-2">
+          <div class="form-group form-group--compact">
+            <label for="editParticipantName" class="form-label form-label--compact">
+              성명 <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="editParticipantName"
+              class="form-input form-input--compact"
+              placeholder="한글 2~5자 실명"
+              maxlength="10"
+              autocomplete="off"
+              required
+            />
+          </div>
+
+          <div class="form-group form-group--compact">
+            <label for="editBirthDate" class="form-label form-label--compact">
+              생년월일 (yyyy-mm-dd) <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="date"
+              id="editBirthDate"
+              class="form-input form-input--compact"
+              min="1930-01-01"
+              max="2020-12-31"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="form-group form-group--compact">
+          <span class="form-label form-label--compact">
+            성별 <span class="required-mark" aria-hidden="true">*</span>
+          </span>
+          <div id="editGenderGroup" class="radio-btn-grid radio-btn-grid--2" role="radiogroup" aria-label="성별">
+            <label class="radio-btn-item">
+              <input type="radio" name="editGender" value="여" />
+              <span>여</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="editGender" value="남" />
+              <span>남</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="youth-preview-row">
+          <span class="youth-preview-label">생년월일 기준 자동 판별 청년여부</span>
+          <span id="editYouthStatusPreview" class="badge badge--primary">청년</span>
+        </div>
+
+        <div class="form-group form-group--compact">
+          <span class="form-label form-label--compact">
+            광주시 청년 구분 <span class="required-mark" aria-hidden="true">*</span>
+          </span>
+          <div id="editYouthCategoryGroup" class="radio-btn-grid radio-btn-grid--5" role="radiogroup" aria-label="광주시 청년 구분">
+            <label class="radio-btn-item">
+              <input type="radio" name="editYouthCategory" value="거주" />
+              <span>거주</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="editYouthCategory" value="재직" />
+              <span>재직</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="editYouthCategory" value="재학" />
+              <span>재학</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="editYouthCategory" value="활동" />
+              <span>활동</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="editYouthCategory" value="기관/단체" />
+              <span>기관/단체</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="editOrganizationWrap" class="form-group form-group--compact hidden">
+          <label for="editOrganizationName" class="form-label form-label--compact">
+            기관/단체명 <span class="required-mark" aria-hidden="true">*</span>
+          </label>
+          <input
+            type="text"
+            id="editOrganizationName"
+            class="form-input form-input--compact"
+            placeholder="소속 기관 또는 단체명 입력"
+            maxlength="40"
+          />
+        </div>
+
+        <div class="edit-consent-grid">
+          <div class="form-group form-group--compact">
+            <label for="editPrivacyConsent" class="form-label form-label--compact">개인정보 동의</label>
+            <select id="editPrivacyConsent" class="form-select form-select--compact">
+              <option value="O">O (동의함)</option>
+              <option value="X">X (미동의)</option>
+            </select>
+          </div>
+
+          <div id="editMaterialConsentWrap" class="form-group form-group--compact hidden">
+            <label for="editMaterialConsent" class="form-label form-label--compact">재료수령 동의</label>
+            <select id="editMaterialConsent" class="form-select form-select--compact">
+              <option value="O">O (동의함)</option>
+              <option value="X">X (미동의)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="editModalAlert" class="alert alert--danger alert--compact hidden" role="alert"></div>
+
+        <div class="edit-modal-footer">
+          <button type="button" id="deleteEntryBtn" class="btn btn--danger-outline btn--sm">
+            기록 삭제
+          </button>
+          <div class="edit-modal-footer-right">
+            <button type="button" id="cancelEditModalBtn" class="btn btn--secondary btn--sm">
+              취소
+            </button>
+            <button type="submit" id="saveEditModalBtn" class="btn btn--primary btn--sm">
+              저장
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <footer class="site-footer" aria-hidden="true"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="./config.js" onerror="void 0"></script>
+  <script src="./admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+
+# 민감 설정 파일 및 빌드 산출물 (실제 GAS URL 포함 - GitHub 업로드 금지)
+config.js
+dist/

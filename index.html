@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>출석 등록 | 2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="page-checkin">
+  <!-- 상단 헤더 (컴팩트 로고 중앙 정렬) -->
+  <header class="site-header site-header--compact">
+    <div class="header-inner">
+      <a
+        href="https://www.gj-youth.or.kr"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="brand-link"
+        aria-label="광주시 청년지원센터 홈페이지 바로가기"
+      >
+        <img
+          src="./assets/images/logo.png"
+          alt="광주시 청년지원센터 로고"
+          class="brand-logo"
+          onerror="this.style.display='none'"
+        />
+      </a>
+    </div>
+  </header>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="main-container main-container--compact">
+    <!-- 1. 로딩 화면 -->
+    <section id="loadingSection" class="card state-card" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <p class="state-message">부스 출석 정보를 불러오는 중입니다...</p>
+    </section>
+
+    <!-- 2. 유효하지 않은 접근 화면 -->
+    <section id="invalidSection" class="card state-card hidden" aria-live="assertive">
+      <div class="state-icon state-icon--error" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+      </div>
+      <h1 id="invalidTitle" class="state-title">접근할 수 없는 페이지입니다</h1>
+      <p id="invalidMessage" class="state-message">
+        잘못된 접근입니다. 현장 QR코드를 직접 스캔해 주세요.
+      </p>
+    </section>
+
+    <!-- 3. 활성화 시각 이전 대기 화면 (1초마다 체크, 도달 시 자동 폼 전환) -->
+    <section id="waitingSection" class="card state-card waiting-card hidden" aria-live="polite">
+      <span class="event-kicker">2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+      <h1 id="waitingBoothName" class="waiting-booth-name"></h1>
+      <p id="waitingProgramTime" class="waiting-time-pill hidden"></p>
+
+      <div class="state-icon state-icon--clock" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 16 14"></polyline>
+        </svg>
+      </div>
+
+      <p id="waitingOpenNotice" class="waiting-notice">
+        출석 체크는 12월 16일 15:30부터 활성화됩니다.
+      </p>
+
+      <div class="countdown-box">
+        <div class="countdown-row">
+          <span class="countdown-label">현재 시각 (KST)</span>
+          <span id="waitingCurrentTime" class="countdown-value">--:--:--</span>
+        </div>
+        <div class="countdown-row">
+          <span class="countdown-label">활성화까지 남은 시간</span>
+          <span id="waitingCountdown" class="countdown-value countdown-value--accent">--:--:--</span>
+        </div>
+      </div>
+
+      <p class="waiting-subtext">
+        활성화 시각이 되면 새로고침 없이 출석 입력 화면이 자동으로 열립니다.
+      </p>
+    </section>
+
+    <!-- 3-2. 방명록 선작성 안내 화면 (프로그램 출석 전 방명록 미접수 시 표시) -->
+    <section id="guestbookRequiredSection" class="card state-card guestbook-gate-card hidden" aria-live="polite">
+      <span class="event-kicker">2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+      <h1 id="gateBoothName" class="waiting-booth-name"></h1>
+
+      <div class="state-icon state-icon--guide" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+        </svg>
+      </div>
+
+      <h2 class="gate-title">방명록을 먼저 작성해 주세요</h2>
+      <p class="gate-desc">
+        프로그램 출석 등록 전, 행사장 방명록 접수가 먼저 필요합니다.<br />
+        아래 위치에서 방명록 QR코드를 스캔해 주세요.
+      </p>
+
+      <div class="location-guide-box" aria-label="방명록 작성 위치 안내">
+        <div class="location-guide-title">방명록 작성 위치 안내</div>
+        <div class="location-guide-grid">
+          <div class="location-guide-card">
+            <span class="location-part-badge">1부</span>
+            <span class="location-time-text">16:00~18:00</span>
+            <span class="location-place-text">이룸홀 앞</span>
+          </div>
+          <div class="location-guide-card location-guide-card--part2">
+            <span class="location-part-badge location-part-badge--part2">2부</span>
+            <span class="location-time-text">18:00~21:00</span>
+            <span class="location-place-text">센터 인포데스크</span>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" id="alreadyDidGuestbookBtn" class="btn btn--secondary btn--full gate-fallback-btn">
+        이미 방명록을 작성했어요 (출석 폼 열기)
+      </button>
+      <p class="waiting-subtext" style="margin-top: 8px;">
+        다른 카메라 앱·브라우저로 방명록을 작성하신 경우 위 버튼을 눌러 본인 확인 후 출석할 수 있습니다.
+      </p>
+    </section>
+
+    <!-- 4. 참가자 출석 입력 폼 (모바일 원페이지 컴팩트 최적화) -->
+    <section id="formSection" class="card card--compact hidden">
+      <div class="checkin-header">
+        <div class="checkin-header-top">
+          <span class="event-kicker">2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+          <div class="checkin-badges">
+            <span id="qrTypeBadge" class="badge badge--primary">프로그램 출석</span>
+            <span id="testModeBadge" class="badge badge--test hidden">테스트</span>
+          </div>
+        </div>
+        <div class="checkin-booth-row">
+          <h1 id="boothTitleDisplay" class="checkin-booth-title">부스 출석 체크</h1>
+        </div>
+        <div class="checkin-meta-row">
+          <span id="eventDateBadge" class="checkin-meta-chip">2026-12-16</span>
+          <span id="programTimeBadge" class="checkin-meta-chip checkin-meta-chip--time hidden"></span>
+        </div>
+      </div>
+
+      <form id="attendanceForm" class="form-stack form-stack--compact" novalidate>
+        <!-- 1) 성명 + 생년월일 6자리 (모바일 2열 배치) -->
+        <div class="compact-grid-2">
+          <div class="form-group form-group--compact">
+            <label for="participantName" class="form-label form-label--compact">
+              성명 <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="participantName"
+              name="participantName"
+              class="form-input form-input--compact"
+              lang="ko"
+              inputmode="text"
+              enterkeyhint="next"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              placeholder="실명 (한글 2~5자)"
+              maxlength="10"
+              autocomplete="name"
+              required
+            />
+            <p id="nameError" class="field-error field-error--compact" role="alert"></p>
+          </div>
+
+          <div class="form-group form-group--compact">
+            <label for="birthDateInput" class="form-label form-label--compact">
+              생년월일 (6자리) <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="birthDateInput"
+              name="birthDate"
+              class="form-input form-input--compact"
+              inputmode="numeric"
+              enterkeyhint="done"
+              pattern="[0-9]*"
+              maxlength="6"
+              placeholder="예: 960211"
+              autocomplete="off"
+              required
+            />
+            <p id="birthError" class="field-error field-error--compact" role="alert"></p>
+          </div>
+        </div>
+
+        <!-- 1-2) 성별 (필수, 버튼형 라디오 UI: 남 / 여) -->
+        <div class="form-group form-group--compact">
+          <span class="form-label form-label--compact">
+            성별 <span class="required-mark" aria-hidden="true">*</span>
+          </span>
+          <div id="genderGroup" class="radio-btn-grid radio-btn-grid--2" role="radiogroup" aria-label="성별 선택">
+            <label class="radio-btn-item">
+              <input type="radio" name="gender" value="여" />
+              <span>여</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="gender" value="남" />
+              <span>남</span>
+            </label>
+          </div>
+          <p id="genderError" class="field-error field-error--compact" role="alert"></p>
+        </div>
+
+        <!-- 2) 광주시 청년 구분 (버튼형 라디오 UI: 거주 / 재직 / 재학 / 활동 / 기관/단체) -->
+        <div class="form-group form-group--compact">
+          <span class="form-label form-label--compact">
+            광주시 청년 구분 <span class="required-mark" aria-hidden="true">*</span>
+          </span>
+          <div id="youthCategoryGroup" class="radio-btn-grid radio-btn-grid--5" role="radiogroup" aria-label="광주시 청년 구분 선택">
+            <label class="radio-btn-item">
+              <input type="radio" name="youthCategory" value="거주" />
+              <span>거주</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="youthCategory" value="재직" />
+              <span>재직</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="youthCategory" value="재학" />
+              <span>재학</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="youthCategory" value="활동" />
+              <span>활동</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="youthCategory" value="기관/단체" />
+              <span>기관/단체</span>
+            </label>
+          </div>
+          <p id="youthCategoryError" class="field-error field-error--compact" role="alert"></p>
+
+          <!-- 기관/단체 선택 시 노출되는 기관/단체명 입력칸 -->
+          <div id="organizationInputWrap" class="org-input-wrap hidden">
+            <label for="organizationInput" class="form-label form-label--compact">
+              기관/단체명 <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="organizationInput"
+              name="organizationName"
+              class="form-input form-input--compact"
+              enterkeyhint="done"
+              placeholder="소속 기관 또는 단체명을 입력해주세요"
+              maxlength="40"
+              autocomplete="organization"
+            />
+            <p id="organizationError" class="field-error field-error--compact" role="alert"></p>
+          </div>
+        </div>
+
+        <!-- 4) 필수 동의 항목 (모바일 원탭 전체 동의 + 개별 내용보기/라디오 양방향 연동) -->
+        <div class="form-group form-group--compact">
+          <div class="consent-group-card">
+            <label class="consent-all-row" for="agreeAllConsentCheckbox">
+              <input type="checkbox" id="agreeAllConsentCheckbox" class="consent-all-checkbox" />
+              <span class="consent-all-label">필수 동의 항목 모두 동의하기</span>
+            </label>
+
+            <!-- 4-1. 개인정보 수집·이용 동의 -->
+            <div id="privacyConsentRow" class="consent-item-row">
+              <div class="consent-item-title">
+                <span class="consent-req-tag">[필수]</span> 개인정보 수집·이용 동의
+              </div>
+              <div class="consent-item-controls">
+                <button
+                  type="button"
+                  id="openPrivacyModalBtn"
+                  class="btn-view-terms"
+                  data-consent-modal="privacy"
+                  aria-haspopup="dialog"
+                >
+                  내용보기
+                </button>
+                <div class="consent-radio-group" role="radiogroup" aria-label="개인정보 수집·이용 동의 여부">
+                  <label class="consent-radio-label">
+                    <input type="radio" name="privacyConsent" value="동의함" />
+                    <span>동의함</span>
+                  </label>
+                  <label class="consent-radio-label">
+                    <input type="radio" name="privacyConsent" value="동의안함" />
+                    <span>동의안함</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4-2. 프로그램 체험 재료 수령 동의 -->
+            <div id="materialConsentRow" class="consent-item-row">
+              <div class="consent-item-title">
+                <span class="consent-req-tag">[필수]</span> 프로그램 체험 재료 수령 동의
+              </div>
+              <div class="consent-item-controls">
+                <button
+                  type="button"
+                  id="openMaterialModalBtn"
+                  class="btn-view-terms"
+                  data-consent-modal="material"
+                  aria-haspopup="dialog"
+                >
+                  내용보기
+                </button>
+                <div class="consent-radio-group" role="radiogroup" aria-label="프로그램 체험 재료 수령 동의 여부">
+                  <label class="consent-radio-label">
+                    <input type="radio" name="materialConsent" value="동의함" />
+                    <span>동의함</span>
+                  </label>
+                  <label class="consent-radio-label">
+                    <input type="radio" name="materialConsent" value="동의안함" />
+                    <span>동의안함</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 폼 공통 오류 메시지 -->
+        <div id="formAlert" class="alert alert--danger alert--compact hidden" role="alert"></div>
+
+        <!-- 제출 버튼 -->
+        <button type="submit" id="submitBtn" class="btn btn--primary btn--full btn--compact">
+          출석 등록하기
+        </button>
+      </form>
+    </section>
+
+    <!-- 5. 출석 완료 및 강사 확인 화면 (기출석 재방문 포함) -->
+    <section id="completeSection" class="card state-card complete-card hidden" aria-live="polite">
+      <div id="alreadyCheckedBadge" class="already-badge hidden">
+        이미 이 기기에서 출석 등록이 완료된 부스입니다
+      </div>
+
+      <div class="state-icon state-icon--success state-icon--lg" aria-hidden="true">
+        <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </div>
+
+      <!-- 완료 핵심 강조 안내문 -->
+      <div id="instructorCallout" class="instructor-callout" role="status">
+        <span id="completeCalloutTag" class="instructor-callout-tag">현장 강사님 확인용</span>
+        <h1 id="completeCalloutTitle" class="instructor-callout-title">
+          출석이 완료되었습니다.<br />현장 강사님께 이 화면을 보여주세요.
+        </h1>
+      </div>
+
+      <div class="summary-box summary-box--complete">
+        <div class="summary-row">
+          <span class="summary-key">행사명</span>
+          <span class="summary-val">연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+        </div>
+        <div class="summary-row">
+          <span id="summaryBoothKey" class="summary-key">부스명</span>
+          <span id="summaryBoothName" class="summary-val summary-val--highlight"></span>
+        </div>
+        <div id="summaryProgramTimeRow" class="summary-row hidden">
+          <span class="summary-key">운영 시간</span>
+          <span id="summaryProgramTime" class="summary-val"></span>
+        </div>
+        <div class="summary-row">
+          <span class="summary-key">참가자 성명</span>
+          <span id="summaryParticipantName" class="summary-val summary-val--highlight"></span>
+        </div>
+        <div class="summary-row">
+          <span class="summary-key">광주시 청년 구분</span>
+          <span id="summaryYouthCategory" class="summary-val"></span>
+        </div>
+        <div class="summary-row">
+          <span id="summaryTimeKey" class="summary-key">출석 완료 시각</span>
+          <span id="summaryCheckedInAt" class="summary-val"></span>
+        </div>
+      </div>
+
+      <p id="completeFootnote" class="complete-footnote">
+        다른 체험 부스에 참여하실 경우 해당 부스의 QR코드를 새로 스캔해 출석해 주세요.
+      </p>
+    </section>
+  </main>
+
+  <!-- 약관 전문 보기 모달 (개인정보 수집·이용 동의 / 프로그램 체험 재료 수령 동의) -->
+  <div id="consentModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="consentModalTitle">
+    <div class="modal-dialog consent-modal-dialog">
+      <div class="modal-header">
+        <h2 id="consentModalTitle" class="modal-title">동의 안내</h2>
+        <button type="button" id="closeConsentModalBtn" class="modal-close-btn" aria-label="닫기">&times;</button>
+      </div>
+      <div id="consentModalBody" class="consent-modal-body"></div>
+      <div class="modal-actions consent-modal-actions">
+        <button type="button" id="consentModalDisagreeBtn" class="btn btn--secondary">비동의하기</button>
+        <button type="button" id="consentModalAgreeBtn" class="btn btn--primary">동의하기</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="site-footer site-footer--compact" aria-hidden="true"></footer>
+
+  <script src="./config.js" onerror="void 0"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
