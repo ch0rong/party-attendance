@@ -24,6 +24,8 @@ const CODE_PREFIX = 'gjyouth-';
 const STORAGE_KEY_BOOTHS = 'gjyouth_party2026_booths';
 const STORAGE_KEY_ATTENDANCE = 'gjyouth_party2026_attendance';
 const STORAGE_KEY_GUESTBOOK = 'gjyouth_party2026_guestbook';
+const STORAGE_KEY_BOOTH_META_PREFIX = 'gjyouth_party2026_booth_meta_';
+const BOOTH_META_CACHE_TTL_MS = 1000 * 60 * 30; // 30분 캐시
 
 const YOUTH_CATEGORIES = ['거주', '재직', '재학', '활동', '기관/단체'];
 const ALLOWED_GENDERS = ['여', '남'];
@@ -633,11 +635,48 @@ function saveLocalRecordsByType(qrType, list) {
   } catch (err) {}
 }
 
+function getCachedBoothMeta(code) {
+  if (!code) return null;
+  try {
+    const raw = localStorage.getItem(`${STORAGE_KEY_BOOTH_META_PREFIX}${code}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.data) return null;
+    if (parsed.cachedAt && Date.now() - parsed.cachedAt > BOOTH_META_CACHE_TTL_MS) {
+      return null;
+    }
+    return parsed.data;
+  } catch (err) {
+    return null;
+  }
+}
+
+function saveCachedBoothMeta(booth) {
+  if (!booth || !booth.code || !booth.boothName) return;
+  try {
+    localStorage.setItem(
+      `${STORAGE_KEY_BOOTH_META_PREFIX}${booth.code}`,
+      JSON.stringify({ data: booth, cachedAt: Date.now() })
+    );
+  } catch (err) {}
+}
+
+function mergeBoothMeta(base, override) {
+  if (!override) return base;
+  return {
+    code: override.code || base.code,
+    qrType: normalizeQrType(override.qrType || base.qrType),
+    boothName: override.boothName || base.boothName,
+    eventDate: normalizeIsoDate(override.eventDate || base.eventDate),
+    programTime: String(override.programTime || base.programTime || '').trim(),
+    openTime: normalizeOpenTime(override.openTime || base.openTime),
+  };
+}
+
 /**
- * URL 파라미터 기반으로 부스/방명록 정보를 확정하되,
- * 저장된 메타데이터(로컬 또는 GAS)가 있으면 최신 설정으로 동기화
+ * 네트워크 대기 없이 URL 파라미터 + localStorage 캐시로 즉시 부스 정보 구성 (0ms 렌더링용)
  */
-async function resolveBoothInfo(urlBooth) {
+function buildImmediateBoothInfo(urlBooth) {
   let resolved = {
     code: urlBooth.code,
     qrType: normalizeQrType(urlBooth.qrType),
@@ -649,49 +688,64 @@ async function resolveBoothInfo(urlBooth) {
 
   if (IS_TEST_MODE) {
     const found = getLocalBooths().find((b) => b.code === urlBooth.code);
-    if (found) {
-      resolved = {
-        code: found.code,
-        qrType: normalizeQrType(found.qrType || resolved.qrType),
-        boothName: found.boothName || resolved.boothName,
-        eventDate: normalizeIsoDate(found.eventDate || resolved.eventDate),
-        programTime: String(found.programTime || resolved.programTime || '').trim(),
-        openTime: normalizeOpenTime(found.openTime || resolved.openTime),
-      };
-    }
-    if (!resolved.boothName) return null;
-    return resolved;
-  }
-
-  if (GAS_WEB_APP_URL) {
-    try {
-      const requestUrl = new URL(GAS_WEB_APP_URL);
-      requestUrl.searchParams.set('action', 'getBooth');
-      requestUrl.searchParams.set('code', urlBooth.code);
-      const response = await fetch(requestUrl.toString(), {
-        method: 'GET',
-        redirect: 'follow',
-      });
-      if (response.ok) {
-        const result = await response.json();
-        if (result.status === 'success' && result.data) {
-          resolved = {
-            code: result.data.code || resolved.code,
-            qrType: normalizeQrType(result.data.qrType || resolved.qrType),
-            boothName: result.data.boothName || resolved.boothName,
-            eventDate: normalizeIsoDate(result.data.eventDate || resolved.eventDate),
-            programTime: String(result.data.programTime || resolved.programTime || '').trim(),
-            openTime: normalizeOpenTime(result.data.openTime || resolved.openTime),
-          };
-        }
-      }
-    } catch (err) {
-      // URL 파라미터가 충분한 경우 네트워크 일시 오류 시 URL 정보로 폴백
-    }
+    if (found) resolved = mergeBoothMeta(resolved, found);
+  } else {
+    const cached = getCachedBoothMeta(urlBooth.code);
+    if (cached) resolved = mergeBoothMeta(resolved, cached);
   }
 
   if (!resolved.boothName) return null;
   return resolved;
+}
+
+/**
+ * 백그라운드 최신 부스 메타데이터 조회 (4.5초 타임아웃, 캐시 자동 갱신)
+ */
+async function fetchRemoteBoothMeta(urlBooth) {
+  if (IS_TEST_MODE || !GAS_WEB_APP_URL) return null;
+  try {
+    const requestUrl = new URL(GAS_WEB_APP_URL);
+    requestUrl.searchParams.set('action', 'getBooth');
+    requestUrl.searchParams.set('code', urlBooth.code);
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+    try {
+      const response = await fetch(requestUrl.toString(), {
+        method: 'GET',
+        redirect: 'follow',
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (!response.ok) return null;
+      const result = await response.json();
+      if (result.status === 'success' && result.data) {
+        const merged = mergeBoothMeta(
+          {
+            code: urlBooth.code,
+            qrType: normalizeQrType(urlBooth.qrType),
+            boothName: urlBooth.boothName || '',
+            eventDate: urlBooth.eventDate || DEFAULT_EVENT_DATE,
+            programTime: urlBooth.programTime || '',
+            openTime: urlBooth.openTime || DEFAULT_OPEN_TIME,
+          },
+          result.data
+        );
+        saveCachedBoothMeta(merged);
+        return merged;
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch (err) {
+    // 네트워크 지연/오류 시 즉시 렌더링된 정보 유지
+  }
+  return null;
+}
+
+async function resolveBoothInfo(urlBooth) {
+  const immediate = buildImmediateBoothInfo(urlBooth);
+  if (immediate) return immediate;
+  return fetchRemoteBoothMeta(urlBooth);
 }
 
 async function submitPartyAttendance(payload) {
@@ -1632,8 +1686,42 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // --------------------------------------------------------------------------
-  // 초기 진입 흐름
+  // 초기 진입 흐름 (Instant-First: URL/캐시 기반 즉시 렌더링 + 백그라운드 동기화)
   // --------------------------------------------------------------------------
+  function applyBoothHeaderDisplay(booth) {
+    const isGuestbook = normalizeQrType(booth.qrType) === 'guestbook';
+    const pageSuffix = isGuestbook ? '방명록' : '출석';
+    document.title = `${booth.boothName} ${pageSuffix} | <응답하라 더누림>`;
+
+    if (boothTitleDisplay) boothTitleDisplay.textContent = booth.boothName;
+    if (eventDateBadge) eventDateBadge.textContent = booth.eventDate;
+    if (programTimeBadge) {
+      if (booth.programTime) {
+        programTimeBadge.textContent = `운영 ${booth.programTime}`;
+        programTimeBadge.classList.remove('hidden');
+      } else {
+        programTimeBadge.classList.add('hidden');
+      }
+    }
+    if (waitingBoothName) waitingBoothName.textContent = booth.boothName;
+    if (gateBoothName) gateBoothName.textContent = booth.boothName;
+    if (duplicateBoothName) duplicateBoothName.textContent = booth.boothName;
+  }
+
+  function renderBoothScreen(booth) {
+    currentBooth = booth;
+    applyBoothHeaderDisplay(booth);
+
+    // 활성화 시각(KST) 이전이면 대기 화면 (1초마다 체크 후 자동 전환)
+    const openMs = getKstOpenTimestampMs(booth.eventDate, booth.openTime);
+    if (Date.now() < openMs) {
+      showWaitingScreenWithTimer(booth);
+      return;
+    }
+
+    showFormOrReceipt(booth);
+  }
+
   async function initPage() {
     const urlBooth = parseBoothFromUrl();
     if (!urlBooth) {
@@ -1641,25 +1729,42 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    // 1) URL 파라미터 + localStorage 캐시로 백엔드 대기 없이 즉시 화면 표시
+    const immediateBooth = buildImmediateBoothInfo(urlBooth);
+    if (immediateBooth) {
+      saveCachedBoothMeta(immediateBooth);
+      renderBoothScreen(immediateBooth);
+
+      // 백그라운드에서 최신 부스 메타데이터만 조용히 동기화 (사용자 입력값 보존)
+      if (!IS_TEST_MODE && GAS_WEB_APP_URL) {
+        fetchRemoteBoothMeta(urlBooth).then((remoteBooth) => {
+          if (!remoteBooth || !currentBooth || currentBooth.code !== remoteBooth.code) return;
+          const prevOpenMs = getKstOpenTimestampMs(currentBooth.eventDate, currentBooth.openTime);
+          const nextOpenMs = getKstOpenTimestampMs(remoteBooth.eventDate, remoteBooth.openTime);
+          currentBooth = remoteBooth;
+          applyBoothHeaderDisplay(remoteBooth);
+
+          // 활성화 시각이 변경된 경우에만 대기/폼 화면 전환 반영
+          if (Date.now() < nextOpenMs && !waitingSection.classList.contains('hidden')) {
+            showWaitingScreenWithTimer(remoteBooth);
+          } else if (Date.now() < nextOpenMs && Date.now() >= prevOpenMs && !formSection.classList.contains('hidden')) {
+            showWaitingScreenWithTimer(remoteBooth);
+          } else if (Date.now() >= nextOpenMs && !waitingSection.classList.contains('hidden')) {
+            showFormOrReceipt(remoteBooth);
+          }
+        });
+      }
+      return;
+    }
+
+    // 2) 축약 URL(?code=gjyouth-XXXX) 등 부스명 미포함 + 캐시 미존재 시에만 서버 조회
     try {
-      const booth = await resolveBoothInfo(urlBooth);
-      if (!booth) {
+      const remoteBooth = await fetchRemoteBoothMeta(urlBooth);
+      if (!remoteBooth) {
         showInvalidScreen(ERROR_MSG_INVALID_QR);
         return;
       }
-
-      currentBooth = booth;
-      const pageSuffix = booth.qrType === 'guestbook' ? '방명록' : '출석';
-      document.title = `${booth.boothName} ${pageSuffix} | <응답하라 더누림>`;
-
-      // 활성화 시각(KST) 이전이면 대기 화면 (1초마다 체크 후 자동 전환)
-      const openMs = getKstOpenTimestampMs(booth.eventDate, booth.openTime);
-      if (Date.now() < openMs) {
-        showWaitingScreenWithTimer(booth);
-        return;
-      }
-
-      showFormOrReceipt(booth);
+      renderBoothScreen(remoteBooth);
     } catch (err) {
       showInvalidScreen(
         '부스 정보를 불러오는 중 오류가 발생했습니다. 잠시 후 QR코드를 다시 스캔해주세요.'

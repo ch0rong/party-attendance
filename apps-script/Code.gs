@@ -70,6 +70,10 @@ const CODE_PREFIX = 'gjyouth-';
 const ADMIN_PASSWORD_PROPERTY_KEY = 'ADMIN_PASSWORD';
 const SPREADSHEET_ID_PROPERTY_KEY = 'SPREADSHEET_ID';
 const DEFAULT_ADMIN_PASSWORD = '1234';
+const CACHE_KEY_BOOTHS_MAP = 'gjyouth_booths_map_v1';
+const CACHE_KEY_SCHEMA_PREFIX = 'gjyouth_schema_v2_';
+const CACHE_TTL_BOOTHS_SEC = 300; // 5분
+const CACHE_TTL_SCHEMA_SEC = 21600; // 6시간
 
 const ALLOWED_YOUTH_CATEGORIES = ['거주', '재직', '재학', '활동', '기관/단체'];
 const ALLOWED_GENDERS = ['여', '남'];
@@ -281,12 +285,39 @@ function doPost(e) {
   }
 }
 
+function getScriptCacheSafe() {
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      return CacheService.getScriptCache();
+    }
+  } catch (err) {}
+  return null;
+}
+
+function invalidateBoothCache() {
+  const cache = getScriptCacheSafe();
+  if (!cache) return;
+  try {
+    cache.remove(CACHE_KEY_BOOTHS_MAP);
+  } catch (err) {}
+}
+
 /**
  * 기존 시트에 '성별' 열(7열)이 없는 경우 기존 데이터를 보존하며 자동 마이그레이션
+ * - 확인 완료된 시트는 CacheService(6시간)에 기록해 매 요청마다 헤더 RPC 호출 생략
  */
 function ensureParticipantGenderColumn(sheet, headers) {
   if (!sheet || sheet.getLastRow() === 0) return;
   if (headers !== GUESTBOOK_HEADERS && headers !== ATTENDANCE_HEADERS) return;
+
+  const cache = getScriptCacheSafe();
+  const cacheKey = CACHE_KEY_SCHEMA_PREFIX + sheet.getName();
+  if (cache) {
+    try {
+      if (cache.get(cacheKey) === '1') return;
+    } catch (err) {}
+  }
+
   if (sheet.getLastColumn() < 7) return;
 
   const col7Header = String(sheet.getRange(1, 7).getDisplayValue() || '').trim();
@@ -297,6 +328,12 @@ function ensureParticipantGenderColumn(sheet, headers) {
     genderHeaderCell.setValue('성별');
     genderHeaderCell.setFontWeight('bold');
     genderHeaderCell.setBackground('#f1f5f9');
+  }
+
+  if (cache) {
+    try {
+      cache.put(cacheKey, '1', CACHE_TTL_SCHEMA_SEC);
+    } catch (err) {}
   }
 }
 
@@ -572,17 +609,42 @@ function rowToBoothObject(row) {
 }
 
 function findBoothByCode(code) {
+  const cache = getScriptCacheSafe();
+  if (cache) {
+    try {
+      const cachedRaw = cache.get(CACHE_KEY_BOOTHS_MAP);
+      if (cachedRaw) {
+        const cachedMap = JSON.parse(cachedRaw);
+        if (cachedMap && typeof cachedMap === 'object') {
+          return cachedMap[code] || null;
+        }
+      }
+    } catch (err) {}
+  }
+
   const sheet = getOrCreateSheet(SHEET_BOOTHS, BOOTH_HEADERS);
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return null;
 
   const values = sheet.getRange(2, 1, lastRow - 1, BOOTH_HEADERS.length).getDisplayValues();
+  const map = {};
   for (var i = 0; i < values.length; i++) {
-    if (String(values[i][1] || '').trim() === code) {
-      return rowToBoothObject(values[i]);
+    var rowCode = String(values[i][1] || '').trim();
+    if (rowCode) {
+      map[rowCode] = rowToBoothObject(values[i]);
     }
   }
-  return null;
+
+  if (cache) {
+    try {
+      const serialized = JSON.stringify(map);
+      if (serialized.length < 95000) {
+        cache.put(CACHE_KEY_BOOTHS_MAP, serialized, CACHE_TTL_BOOTHS_SEC);
+      }
+    } catch (err) {}
+  }
+
+  return map[code] || null;
 }
 
 function handleGetBooth(code) {
@@ -647,6 +709,7 @@ function handleCreateBooth(payload, serverNow) {
   const targetRange = sheet.getRange(nextRow, 1, 1, BOOTH_HEADERS.length);
   targetRange.setNumberFormat('@');
   targetRange.setValues([newRow]);
+  invalidateBoothCache();
 
   // QR 생성 시 해당 전용 시트 탭도 미리 자동 생성 (프로그램별 개별 탭 / 방명록 통합 탭)
   if (qrType === 'guestbook') {
@@ -706,6 +769,7 @@ function handleUpdateBooth(payload) {
   const targetRange = sheet.getRange(targetRowIndex, 1, 1, BOOTH_HEADERS.length);
   targetRange.setNumberFormat('@');
   targetRange.setValues([updatedRow]);
+  invalidateBoothCache();
 
   // 프로그램명이 변경된 경우 기존 프로그램 시트 탭 이름도 안전하게 동기화
   if (originalQrType === 'program' && qrType === 'program' && originalBoothName !== boothName) {
@@ -755,6 +819,7 @@ function handleDeleteBooth(payload) {
   }
 
   sheet.deleteRow(targetRowIndex);
+  invalidateBoothCache();
   return createJsonResponse({
     status: 'success',
     message: '부스가 삭제되었습니다.',
@@ -775,6 +840,7 @@ function handleDeleteAllBooths() {
 
   const deletedCount = lastRow - 1;
   sheet.deleteRows(2, deletedCount);
+  invalidateBoothCache();
   return createJsonResponse({
     status: 'success',
     message: '생성된 부스 QR 목록 ' + deletedCount + '건이 모두 삭제되었습니다.',
@@ -799,19 +865,20 @@ function normalizeGender(raw) {
 }
 
 /**
- * 당일 방명록 선접수 여부 확인 (2026연말파티_방명록 기준: 방문날짜[1] + 성명[5] + 생년월일[7])
+ * 당일 방명록 선접수 여부 확인 (최소 범위 2~8열만 조회: 방문날짜[0] + 성명[4] + 생년월일[6])
  */
 function hasParticipantSignedGuestbook(attendanceDate, participantName, birthDate) {
   const gbSheet = getOrCreateSheet(SHEET_GUESTBOOK, GUESTBOOK_HEADERS);
   const lastRow = gbSheet.getLastRow();
   if (lastRow < 2) return false;
 
-  const rows = gbSheet.getRange(2, 1, lastRow - 1, GUESTBOOK_HEADERS.length).getDisplayValues();
+  // 2열(방문날짜) ~ 8열(생년월일) 7개 열만 최소 범위 읽기
+  const rows = gbSheet.getRange(2, 2, lastRow - 1, 7).getDisplayValues();
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
-    var existingDate = normalizeDateToYyyyMmDd(row[1], String(row[1] || '').trim());
-    var existingName = String(row[5] || '').trim();
-    var existingBirth = normalizeDateToYyyyMmDd(row[7], String(row[7] || '').trim());
+    var existingDate = normalizeDateToYyyyMmDd(row[0], String(row[0] || '').trim());
+    var existingName = String(row[4] || '').trim();
+    var existingBirth = normalizeDateToYyyyMmDd(row[6], String(row[6] || '').trim());
     if (
       existingDate === attendanceDate &&
       existingName === participantName &&
@@ -924,16 +991,15 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
   const lastRow = sheet.getLastRow();
 
   if (lastRow >= 2) {
-    const existingRows = sheet
-      .getRange(2, 1, lastRow - 1, targetHeaders.length)
-      .getDisplayValues();
+    // 중복 검증에 필요한 2열(날짜) ~ 8열(생년월일) 7개 열만 최소 범위 읽기
+    const existingRows = sheet.getRange(2, 2, lastRow - 1, 7).getDisplayValues();
 
     for (var i = 0; i < existingRows.length; i++) {
       var row = existingRows[i];
-      var existingDate = normalizeDateToYyyyMmDd(row[1], String(row[1] || '').trim());
-      var existingBoothCode = String(row[3] || '').trim();
-      var existingName = String(row[5] || '').trim();
-      var existingBirth = normalizeDateToYyyyMmDd(row[7], String(row[7] || '').trim());
+      var existingDate = normalizeDateToYyyyMmDd(row[0], String(row[0] || '').trim());
+      var existingBoothCode = String(row[2] || '').trim();
+      var existingName = String(row[4] || '').trim();
+      var existingBirth = normalizeDateToYyyyMmDd(row[6], String(row[6] || '').trim());
 
       if (
         existingBoothCode === boothCode &&

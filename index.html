@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#ffffff" />
   <meta name="format-detection" content="telephone=no" />
   <title>출석 등록 | 2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</title>
+  <link rel="dns-prefetch" href="https://script.google.com" />
+  <link rel="preconnect" href="https://script.google.com" crossorigin />
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body class="page-checkin">
@@ -23,6 +26,7 @@
           src="./assets/images/logo.png"
           alt="광주시 청년지원센터 로고"
           class="brand-logo"
+          decoding="async"
           onerror="this.style.display='none'"
         />
       </a>
@@ -426,7 +430,7 @@
 
   <footer class="site-footer site-footer--compact" aria-hidden="true"></footer>
 
-  <script src="./config.js" onerror="void 0"></script>
-  <script src="./app.js"></script>
+  <script src="./config.js" defer onerror="void 0"></script>
+  <script src="./app.js" defer></script>
 </body>
 </html>
