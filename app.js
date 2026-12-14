@@ -887,6 +887,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function hideAllSections() {
+    document.body.classList.remove('modal-open');
+    if (consentModal) consentModal.classList.add('hidden');
     loadingSection.classList.add('hidden');
     invalidSection.classList.add('hidden');
     waitingSection.classList.add('hidden');
@@ -1654,6 +1656,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   window.addEventListener('pageshow', (e) => {
+    if (consentModal && consentModal.classList.contains('hidden')) {
+      document.body.classList.remove('modal-open');
+    }
     if (e && e.persisted) syncWaitingOnResume();
   });
 
