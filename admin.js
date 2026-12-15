@@ -2192,6 +2192,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const gbStatGenderRatio = document.getElementById('gbStatGenderRatio');
   const gbStatGenderDetail = document.getElementById('gbStatGenderDetail');
   const gbFilteredCount = document.getElementById('gbFilteredCount');
+  const gbSelectionFooter = document.getElementById('gbSelectionFooter');
+  const gbSelectedCountText = document.getElementById('gbSelectedCountText');
   const gbSelectAllBtn = document.getElementById('gbSelectAllBtn');
   const gbDeleteSelectedBtn = document.getElementById('gbDeleteSelectedBtn');
   const gbSelectAllCheckbox = document.getElementById('gbSelectAllCheckbox');
@@ -2218,6 +2220,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const boothSummaryCards = document.getElementById('boothSummaryCards');
   const boothTableTitle = document.getElementById('boothTableTitle');
   const boothFilteredCount = document.getElementById('boothFilteredCount');
+  const boothSelectionFooter = document.getElementById('boothSelectionFooter');
+  const boothSelectedCountText = document.getElementById('boothSelectedCountText');
   const boothSelectAllBtn = document.getElementById('boothSelectAllBtn');
   const boothDeleteSelectedBtn = document.getElementById('boothDeleteSelectedBtn');
   const boothSelectAllCheckbox = document.getElementById('boothSelectAllCheckbox');
@@ -3186,20 +3190,31 @@ document.addEventListener('DOMContentLoaded', () => {
     const selectedVisible = getSelectedVisibleGuestbookEntries(filtered);
     const selectedCount = selectedVisible.length;
     const allSelected = totalVisible > 0 && selectedCount === totalVisible;
+    const hasSelection = selectedCount > 0;
 
+    if (gbSelectionFooter) {
+      gbSelectionFooter.classList.toggle('hidden', totalVisible === 0);
+      gbSelectionFooter.classList.toggle('has-selection', hasSelection);
+    }
+    if (gbSelectedCountText) {
+      gbSelectedCountText.classList.toggle('hidden', !hasSelection);
+      gbSelectedCountText.textContent = `${selectedCount}건 선택됨`;
+    }
     if (gbSelectAllCheckbox) {
       gbSelectAllCheckbox.disabled = totalVisible === 0;
       gbSelectAllCheckbox.checked = allSelected;
-      gbSelectAllCheckbox.indeterminate = selectedCount > 0 && selectedCount < totalVisible;
+      gbSelectAllCheckbox.indeterminate = hasSelection && selectedCount < totalVisible;
     }
     if (gbSelectAllBtn) {
       gbSelectAllBtn.disabled = totalVisible === 0;
       gbSelectAllBtn.textContent = allSelected ? '전체 해제' : '전체 선택';
     }
     if (gbDeleteSelectedBtn) {
-      gbDeleteSelectedBtn.disabled = selectedCount === 0;
-      gbDeleteSelectedBtn.textContent =
-        selectedCount > 0 ? `선택 삭제 (${selectedCount})` : '선택 삭제';
+      gbDeleteSelectedBtn.classList.toggle('hidden', !hasSelection);
+      gbDeleteSelectedBtn.disabled = !hasSelection;
+      gbDeleteSelectedBtn.textContent = hasSelection
+        ? `선택 삭제 (${selectedCount})`
+        : '선택 삭제';
     }
   }
 
@@ -3208,20 +3223,31 @@ document.addEventListener('DOMContentLoaded', () => {
     const selectedVisible = getSelectedVisibleBoothEntries(filtered);
     const selectedCount = selectedVisible.length;
     const allSelected = totalVisible > 0 && selectedCount === totalVisible;
+    const hasSelection = selectedCount > 0;
 
+    if (boothSelectionFooter) {
+      boothSelectionFooter.classList.toggle('hidden', totalVisible === 0);
+      boothSelectionFooter.classList.toggle('has-selection', hasSelection);
+    }
+    if (boothSelectedCountText) {
+      boothSelectedCountText.classList.toggle('hidden', !hasSelection);
+      boothSelectedCountText.textContent = `${selectedCount}건 선택됨`;
+    }
     if (boothSelectAllCheckbox) {
       boothSelectAllCheckbox.disabled = totalVisible === 0;
       boothSelectAllCheckbox.checked = allSelected;
-      boothSelectAllCheckbox.indeterminate = selectedCount > 0 && selectedCount < totalVisible;
+      boothSelectAllCheckbox.indeterminate = hasSelection && selectedCount < totalVisible;
     }
     if (boothSelectAllBtn) {
       boothSelectAllBtn.disabled = totalVisible === 0;
       boothSelectAllBtn.textContent = allSelected ? '전체 해제' : '전체 선택';
     }
     if (boothDeleteSelectedBtn) {
-      boothDeleteSelectedBtn.disabled = selectedCount === 0;
-      boothDeleteSelectedBtn.textContent =
-        selectedCount > 0 ? `선택 삭제 (${selectedCount})` : '선택 삭제';
+      boothDeleteSelectedBtn.classList.toggle('hidden', !hasSelection);
+      boothDeleteSelectedBtn.disabled = !hasSelection;
+      boothDeleteSelectedBtn.textContent = hasSelection
+        ? `선택 삭제 (${selectedCount})`
+        : '선택 삭제';
     }
   }
 

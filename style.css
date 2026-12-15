@@ -2485,6 +2485,39 @@ body.modal-open {
   cursor: pointer;
 }
 
+.table-selection-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-subtle);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.table-selection-footer.has-selection {
+  background-color: #fff5f5;
+  border-color: var(--color-danger-border);
+}
+
+.table-selection-footer-left,
+.table-selection-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.selection-count-text {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--color-danger);
+  font-variant-numeric: tabular-nums;
+}
+
 .data-table .col-num {
   width: 52px;
   text-align: center;

@@ -450,23 +450,6 @@
               <span id="gbFilteredCount" class="count-summary-badge">표시 중 0명</span>
               <button
                 type="button"
-                id="gbSelectAllBtn"
-                class="btn btn--secondary btn--sm"
-                title="현재 표시된 방명록 전체 선택 / 해제"
-              >
-                전체 선택
-              </button>
-              <button
-                type="button"
-                id="gbDeleteSelectedBtn"
-                class="btn btn--danger-outline btn--sm"
-                title="선택한 방명록 기록을 DB에서 삭제"
-                disabled
-              >
-                선택 삭제
-              </button>
-              <button
-                type="button"
                 id="gbCopyTableBtn"
                 class="btn btn--secondary btn--sm"
                 title="연번, 성별, 생년월일, 광주시 청년구분, 이름 순으로 복사 (엑셀 바로 붙여넣기)"
@@ -568,6 +551,29 @@
               <tbody id="gbTableBody"></tbody>
             </table>
           </div>
+          <div id="gbSelectionFooter" class="table-selection-footer hidden">
+            <div class="table-selection-footer-left">
+              <button
+                type="button"
+                id="gbSelectAllBtn"
+                class="btn btn--secondary btn--sm"
+                title="현재 표시된 방명록 전체 선택 / 해제"
+              >
+                전체 선택
+              </button>
+              <span id="gbSelectedCountText" class="selection-count-text hidden">0건 선택됨</span>
+            </div>
+            <div class="table-selection-footer-right">
+              <button
+                type="button"
+                id="gbDeleteSelectedBtn"
+                class="btn btn--danger-outline btn--sm hidden"
+                title="선택한 방명록 기록을 DB에서 영구 삭제"
+              >
+                선택 삭제
+              </button>
+            </div>
+          </div>
           <div id="gbEmptyState" class="empty-state empty-state--action hidden">
             <p id="gbEmptyStateText">조건에 해당하는 방명록 기록이 없습니다.</p>
             <button type="button" id="gbEmptyResetBtn" class="btn btn--secondary btn--sm hidden">
@@ -612,23 +618,6 @@
             </div>
             <div class="table-header-actions">
               <span id="boothFilteredCount" class="count-summary-badge">표시 중 0건</span>
-              <button
-                type="button"
-                id="boothSelectAllBtn"
-                class="btn btn--secondary btn--sm"
-                title="현재 표시된 부스 출석 명단 전체 선택 / 해제"
-              >
-                전체 선택
-              </button>
-              <button
-                type="button"
-                id="boothDeleteSelectedBtn"
-                class="btn btn--danger-outline btn--sm"
-                title="선택한 부스 출석 기록을 DB에서 삭제"
-                disabled
-              >
-                선택 삭제
-              </button>
               <button
                 type="button"
                 id="boothCopyTableBtn"
@@ -730,6 +719,29 @@
               </thead>
               <tbody id="boothTableBody"></tbody>
             </table>
+          </div>
+          <div id="boothSelectionFooter" class="table-selection-footer hidden">
+            <div class="table-selection-footer-left">
+              <button
+                type="button"
+                id="boothSelectAllBtn"
+                class="btn btn--secondary btn--sm"
+                title="현재 표시된 부스 출석 명단 전체 선택 / 해제"
+              >
+                전체 선택
+              </button>
+              <span id="boothSelectedCountText" class="selection-count-text hidden">0건 선택됨</span>
+            </div>
+            <div class="table-selection-footer-right">
+              <button
+                type="button"
+                id="boothDeleteSelectedBtn"
+                class="btn btn--danger-outline btn--sm hidden"
+                title="선택한 부스 출석 기록을 DB에서 영구 삭제"
+              >
+                선택 삭제
+              </button>
+            </div>
           </div>
           <div id="boothEmptyState" class="empty-state empty-state--action hidden">
             <p id="boothEmptyStateText">조건에 해당하는 부스 출석 기록이 없습니다.</p>
