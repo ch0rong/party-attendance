@@ -53,7 +53,13 @@ const ERROR_MSG_GUESTBOOK_REQUIRED =
   '방명록이 접수되지 않았습니다. 입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요. (1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
 const ERROR_MSG_DUPLICATE_BOOTH = '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.';
 const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.';
+const ERROR_MSG_DUPLICATE_DEVICE_BOOTH =
+  '이미 이 휴대폰에서 출석(신청) 처리가 완료되었습니다. 1기기 1인만 참여할 수 있습니다. (휴대폰 오류·배터리 방전 등은 현장 스태프에게 문의해 주세요.)';
+const ERROR_MSG_DUPLICATE_DEVICE_GUESTBOOK =
+  '이미 이 휴대폰에서 방명록 작성이 완료되었습니다. 1기기 1인만 등록할 수 있습니다. (휴대폰 오류·배터리 방전 등은 현장 스태프에게 문의해 주세요.)';
 
+const DEVICE_ID_STORAGE_KEY = 'gjyouth_party2026_device_id';
+const DEVICE_ID_COOKIE_NAME = 'gjyouth_party2026_device_id';
 const SESSION_QR_KEY_PREFIX = 'gjyouth_party2026_qr_session_';
 const RANDOM_KEY_CHARSET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const RANDOM_KEY_LENGTH = 16;
@@ -123,6 +129,82 @@ function buildParticipantUniqueId(eventDate, participantName, birthDate) {
   const namePart = String(participantName || '').replace(/\s+/g, '');
   const birthPart = String(birthDate || '').trim();
   return `${datePart}|${namePart}|${birthPart}`;
+}
+
+let cachedDeviceId = '';
+
+function sanitizeDeviceId(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .slice(0, 64);
+}
+
+function readCookieValue(name) {
+  try {
+    const cookieStr = String(document.cookie || '');
+    if (!cookieStr) return '';
+    const prefix = `${name}=`;
+    const parts = cookieStr.split(';');
+    for (let i = 0; i < parts.length; i++) {
+      const item = parts[i].trim();
+      if (item.startsWith(prefix)) {
+        return decodeURIComponent(item.slice(prefix.length));
+      }
+    }
+  } catch (err) {}
+  return '';
+}
+
+function writeCookieValue(name, value) {
+  try {
+    const secureAttr = window.location && window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${name}=${encodeURIComponent(value)}; max-age=31536000; path=/; SameSite=Lax${secureAttr}`;
+  } catch (err) {}
+}
+
+function generateDeviceId() {
+  const hexChars = '0123456789ABCDEF';
+  let suffix = '';
+  if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(12);
+    window.crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i++) {
+      suffix += hexChars[bytes[i] % 16];
+    }
+    return `DEV-${suffix}`;
+  }
+  for (let i = 0; i < 12; i++) {
+    suffix += hexChars[Math.floor(Math.random() * 16)];
+  }
+  return `DEV-${suffix}`;
+}
+
+/**
+ * 1기기 1인 중복·대리 출석 방지용 영구 기기 식별자(localStorage + Cookie 이중 동기화)
+ * - localStorage만 삭제해도 Cookie에서 동일 기기ID를 복원해 서버 중복 검증 유지
+ */
+function getOrCreateDeviceId() {
+  if (cachedDeviceId) return cachedDeviceId;
+
+  let fromStorage = '';
+  try {
+    fromStorage = sanitizeDeviceId(localStorage.getItem(DEVICE_ID_STORAGE_KEY));
+  } catch (err) {}
+
+  const fromCookie = sanitizeDeviceId(readCookieValue(DEVICE_ID_COOKIE_NAME));
+  const resolved = fromStorage || fromCookie || generateDeviceId();
+
+  cachedDeviceId = resolved;
+  try {
+    if (fromStorage !== resolved) {
+      localStorage.setItem(DEVICE_ID_STORAGE_KEY, resolved);
+    }
+  } catch (err) {}
+  if (fromCookie !== resolved) {
+    writeCookieValue(DEVICE_ID_COOKIE_NAME, resolved);
+  }
+  return resolved;
 }
 
 function generateRandomMaskKey() {
@@ -781,18 +863,42 @@ async function submitPartyAttendance(payload) {
     }
 
     const records = getLocalRecordsByType(qrType);
-    const isDuplicate = records.some(
+    const reqDeviceId = sanitizeDeviceId(payload.deviceId);
+    const isParticipantDuplicate = records.some(
       (row) =>
-        row.boothCode === payload.boothCode &&
+        (isGuestbook || row.boothCode === payload.boothCode) &&
         row.attendanceDate === kst.date &&
         row.participantName === payload.participantName &&
         row.birthDate === payload.birthDate
     );
 
-    if (isDuplicate) {
+    if (isParticipantDuplicate) {
       return {
         status: 'duplicate',
+        isDuplicate: true,
+        duplicateReason: 'participant',
         message: isGuestbook ? ERROR_MSG_DUPLICATE_GUESTBOOK : ERROR_MSG_DUPLICATE_BOOTH,
+      };
+    }
+
+    const isDeviceDuplicate = Boolean(
+      reqDeviceId &&
+        records.some(
+          (row) =>
+            (isGuestbook || row.boothCode === payload.boothCode) &&
+            row.attendanceDate === kst.date &&
+            sanitizeDeviceId(row.deviceId) === reqDeviceId
+        )
+    );
+
+    if (isDeviceDuplicate) {
+      return {
+        status: 'duplicate',
+        isDuplicate: true,
+        duplicateReason: 'device',
+        message: isGuestbook
+          ? ERROR_MSG_DUPLICATE_DEVICE_GUESTBOOK
+          : ERROR_MSG_DUPLICATE_DEVICE_BOOTH,
       };
     }
 
@@ -805,6 +911,7 @@ async function submitPartyAttendance(payload) {
       seqNumber,
       qrType,
       participantId,
+      deviceId: reqDeviceId,
       attendanceDate: kst.date,
       attendanceTime: kst.time,
       boothCode: payload.boothCode,
@@ -1678,6 +1785,7 @@ document.addEventListener('DOMContentLoaded', () => {
     submitBtn.textContent = isGuestbook ? '방명록 등록 중...' : '출석 등록 중...';
 
     try {
+      const deviceId = getOrCreateDeviceId();
       const result = await submitPartyAttendance({
         qrType: currentBooth.qrType,
         boothCode: currentBooth.code,
@@ -1686,6 +1794,7 @@ document.addEventListener('DOMContentLoaded', () => {
         programTime: currentBooth.programTime,
         openTime: currentBooth.openTime,
         participantId: localParticipantId,
+        deviceId,
         participantName: validated.participantName,
         gender: validated.gender,
         birthDate: validated.birthDate,
@@ -1704,11 +1813,26 @@ document.addEventListener('DOMContentLoaded', () => {
         window.alert(msg);
         return;
       } else if (result.status === 'duplicate' || result.isDuplicate === true) {
+        const isDeviceDup = result.duplicateReason === 'device';
         const msg =
           result.message ||
-          (isGuestbook ? ERROR_MSG_DUPLICATE_GUESTBOOK : ERROR_MSG_DUPLICATE_BOOTH);
+          (isDeviceDup
+            ? isGuestbook
+              ? ERROR_MSG_DUPLICATE_DEVICE_GUESTBOOK
+              : ERROR_MSG_DUPLICATE_DEVICE_BOOTH
+            : isGuestbook
+              ? ERROR_MSG_DUPLICATE_GUESTBOOK
+              : ERROR_MSG_DUPLICATE_BOOTH);
+        if (isDeviceDup) {
+          saveBoothCheckedInRecord(currentBooth.code, {
+            qrType: currentBooth.qrType,
+            boothCode: currentBooth.code,
+            deviceId,
+            deviceBlocked: true,
+          });
+        }
         window.alert(msg);
-        showDuplicateScreen(currentBooth);
+        showDuplicateScreen(currentBooth, isDeviceDup ? msg : undefined);
         return;
       } else if (result.status === 'success') {
         const resData = result.data || {};

@@ -37,6 +37,7 @@ const ATTENDANCE_HEADERS = [
   '개인정보동의',
   '재료수령동의',
   '등록경로',
+  '기기ID',
 ];
 
 const GUESTBOOK_HEADERS = [
@@ -53,6 +54,7 @@ const GUESTBOOK_HEADERS = [
   '기관/단체명',
   '개인정보동의',
   '등록경로',
+  '기기ID',
 ];
 
 const BOOTH_HEADERS = [
@@ -74,7 +76,7 @@ const ADMIN_PASSWORD_PROPERTY_KEY = 'ADMIN_PASSWORD';
 const SPREADSHEET_ID_PROPERTY_KEY = 'SPREADSHEET_ID';
 const DEFAULT_ADMIN_PASSWORD = '1234';
 const CACHE_KEY_BOOTHS_MAP = 'gjyouth_booths_map_v1';
-const CACHE_KEY_SCHEMA_PREFIX = 'gjyouth_schema_v3_';
+const CACHE_KEY_SCHEMA_PREFIX = 'gjyouth_schema_v4_';
 const CACHE_KEY_GUESTBOOK_DAY_PREFIX = 'gjyouth_gb_day_v1_';
 const CACHE_TTL_BOOTHS_SEC = 300; // 5분
 const CACHE_TTL_GUESTBOOK_DAY_SEC = 300; // 5분
@@ -95,6 +97,10 @@ const ERROR_MSG_GUESTBOOK_REQUIRED =
   '방명록이 접수되지 않았습니다. 입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요. (1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
 const ERROR_MSG_DUPLICATE_BOOTH = '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.';
 const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.';
+const ERROR_MSG_DUPLICATE_DEVICE_BOOTH =
+  '이미 이 휴대폰에서 출석(신청) 처리가 완료되었습니다. 1기기 1인만 참여할 수 있습니다. (휴대폰 오류·배터리 방전 등은 현장 스태프에게 문의해 주세요.)';
+const ERROR_MSG_DUPLICATE_DEVICE_GUESTBOOK =
+  '이미 이 휴대폰에서 방명록 작성이 완료되었습니다. 1기기 1인만 등록할 수 있습니다. (휴대폰 오류·배터리 방전 등은 현장 스태프에게 문의해 주세요.)';
 
 const NAME_BLACKLIST = [
   '홍길동',
@@ -529,6 +535,14 @@ function formatKoreanMonthDay(isoDate) {
 
 function normalizeQrType(raw) {
   return String(raw || '').trim().toLowerCase() === 'guestbook' ? 'guestbook' : 'program';
+}
+
+function normalizeDeviceId(raw) {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .slice(0, 64);
+  return cleaned;
 }
 
 /**
@@ -1122,6 +1136,7 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
   }
 
   // 7. 방명록 통합 탭(2026연말파티_방명록) / 프로그램별 개별 탭(출석_<프로그램명>) 분리 저장
+  const deviceId = normalizeDeviceId(payload.deviceId);
   const targetSheetName = isGuestbook
     ? SHEET_GUESTBOOK
     : buildProgramSheetName(boothName, boothCode);
@@ -1130,8 +1145,10 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
   const lastRow = sheet.getLastRow();
 
   if (lastRow >= 2) {
-    // 중복 검증에 필요한 2열(날짜) ~ 8열(생년월일) 7개 열만 최소 범위 읽기
-    const existingRows = sheet.getRange(2, 2, lastRow - 1, 7).getDisplayValues();
+    // 2열(날짜) ~ 마지막 열(기기ID)까지 1회 읽기로 참가자 중복 + 1기기 대리/중복 참여 동시 검증
+    const checkColCount = targetHeaders.length - 1;
+    const deviceColOffset = checkColCount - 1;
+    const existingRows = sheet.getRange(2, 2, lastRow - 1, checkColCount).getDisplayValues();
 
     for (var i = 0; i < existingRows.length; i++) {
       var row = existingRows[i];
@@ -1139,9 +1156,12 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
       var existingBoothCode = String(row[2] || '').trim();
       var existingName = String(row[4] || '').trim();
       var existingBirth = normalizeDateToYyyyMmDd(row[6], String(row[6] || '').trim());
+      var existingDeviceId = normalizeDeviceId(row[deviceColOffset]);
+
+      var sameTarget = isGuestbook ? true : existingBoothCode === boothCode;
 
       if (
-        existingBoothCode === boothCode &&
+        sameTarget &&
         existingDate === attendanceDate &&
         existingName === participantName &&
         existingBirth === birthDate
@@ -1149,7 +1169,25 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
         return createJsonResponse({
           status: 'duplicate',
           isDuplicate: true,
+          duplicateReason: 'participant',
           message: isGuestbook ? ERROR_MSG_DUPLICATE_GUESTBOOK : ERROR_MSG_DUPLICATE_BOOTH,
+        });
+      }
+
+      if (
+        deviceId &&
+        existingDeviceId &&
+        sameTarget &&
+        existingDate === attendanceDate &&
+        existingDeviceId === deviceId
+      ) {
+        return createJsonResponse({
+          status: 'duplicate',
+          isDuplicate: true,
+          duplicateReason: 'device',
+          message: isGuestbook
+            ? ERROR_MSG_DUPLICATE_DEVICE_GUESTBOOK
+            : ERROR_MSG_DUPLICATE_DEVICE_BOOTH,
         });
       }
     }
@@ -1174,6 +1212,7 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
         organizationName,
         privacyConsentMark,
         REGISTRATION_SOURCE_QR,
+        deviceId,
       ]
     : [
         seqNumber,
@@ -1190,6 +1229,7 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
         privacyConsentMark,
         materialConsentMark,
         REGISTRATION_SOURCE_QR,
+        deviceId,
       ];
 
   const targetRange = sheet.getRange(nextRow, 1, 1, targetHeaders.length);
@@ -1206,6 +1246,7 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
       seqNumber: seqNumber,
       qrType: resolvedType,
       participantId: attendanceDate + '|' + participantName + '|' + birthDate,
+      deviceId: deviceId,
       attendanceDate: attendanceDate,
       attendanceTime: attendanceTime,
       boothCode: boothCode,
@@ -1256,6 +1297,7 @@ function rowToGuestbookEntry(row, rowIndex) {
     organizationName: String(row[10] || '').trim(),
     privacyConsent: formatConsentMark(row[11]),
     registrationSource: String(row[12] || '').trim(),
+    deviceId: String(row[13] || '').trim(),
   };
 }
 
@@ -1277,6 +1319,7 @@ function rowToBoothAttendanceEntry(row, sheetName, rowIndex) {
     privacyConsent: formatConsentMark(row[11]),
     materialConsent: formatConsentMark(row[12]),
     registrationSource: String(row[13] || '').trim(),
+    deviceId: String(row[14] || '').trim(),
   };
 }
 
@@ -1519,6 +1562,7 @@ function handleUpdateGuestbookEntry(payload, serverNow) {
     validated.organizationName,
     newPrivacyConsent,
     String(originalRow[12] || '').trim(),
+    String(originalRow[13] || '').trim(),
   ];
 
   const gbRange = gbSheet.getRange(rowIndex, 1, 1, GUESTBOOK_HEADERS.length);
@@ -1716,6 +1760,7 @@ function handleUpdateBoothEntry(payload, serverNow) {
     newPrivacyConsent,
     newMaterialConsent,
     String(originalRow[13] || '').trim(),
+    String(originalRow[14] || '').trim(),
   ];
 
   const targetRange = sheet.getRange(rowIndex, 1, 1, ATTENDANCE_HEADERS.length);
@@ -1906,6 +1951,7 @@ function handleAdminRegisterGuestbook(payload, serverNow) {
     organizationName,
     privacyConsentMark,
     REGISTRATION_SOURCE_MANUAL,
+    '',
   ];
 
   const targetRange = gbSheet.getRange(nextRow, 1, 1, GUESTBOOK_HEADERS.length);
@@ -2063,6 +2109,7 @@ function handleAdminRegisterBoothAttendance(payload, serverNow) {
     privacyConsentMark,
     materialConsentMark,
     REGISTRATION_SOURCE_MANUAL,
+    '',
   ];
 
   const targetRange = sheet.getRange(nextRow, 1, 1, ATTENDANCE_HEADERS.length);
