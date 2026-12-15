@@ -50,7 +50,7 @@ const ERROR_MSG_INVALID_BIRTH6 = '올바른 생년월일 6자리(예: 960211)를
 const ERROR_MSG_PRIVACY_CONSENT = '개인정보 수집·이용에 동의하지 않으시면 프로그램을 이용할 수 없습니다.';
 const ERROR_MSG_MATERIAL_CONSENT = '재료 수령에 동의하지 않으시면 프로그램을 이용할 수 없습니다.';
 const ERROR_MSG_GUESTBOOK_REQUIRED =
-  '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
+  '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)\n방명록에 입력한 이름·생년월일과 다를 경우 현장 스태프에게 문의해 주세요.';
 const ERROR_MSG_DUPLICATE_BOOTH = '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.';
 const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.';
 const ERROR_MSG_DUPLICATE_DEVICE_BOOTH =
@@ -1808,8 +1808,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showWaitingScreenWithTimer(currentBooth);
         return;
       } else if (result.status === 'guestbook_required') {
-        const rawMsg = result.message || ERROR_MSG_GUESTBOOK_REQUIRED;
-        const msg = String(rawMsg).replace(/\.\s+/g, '.\n');
+        const msg = ERROR_MSG_GUESTBOOK_REQUIRED;
         showFormAlert(msg);
         window.alert(msg);
         return;

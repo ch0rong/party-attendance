@@ -450,6 +450,23 @@
               <span id="gbFilteredCount" class="count-summary-badge">표시 중 0명</span>
               <button
                 type="button"
+                id="gbSelectAllBtn"
+                class="btn btn--secondary btn--sm"
+                title="현재 표시된 방명록 전체 선택 / 해제"
+              >
+                전체 선택
+              </button>
+              <button
+                type="button"
+                id="gbDeleteSelectedBtn"
+                class="btn btn--danger-outline btn--sm"
+                title="선택한 방명록 기록을 DB에서 삭제"
+                disabled
+              >
+                선택 삭제
+              </button>
+              <button
+                type="button"
                 id="gbCopyTableBtn"
                 class="btn btn--secondary btn--sm"
                 title="연번, 성별, 생년월일, 광주시 청년구분, 이름 순으로 복사 (엑셀 바로 붙여넣기)"
@@ -527,6 +544,15 @@
             <table class="data-table" aria-label="방명록 참가자 명단">
               <thead>
                 <tr>
+                  <th class="col-check">
+                    <input
+                      type="checkbox"
+                      id="gbSelectAllCheckbox"
+                      class="table-row-checkbox"
+                      aria-label="방명록 전체 선택"
+                      title="현재 표시된 방명록 전체 선택"
+                    />
+                  </th>
                   <th class="col-num">연번</th>
                   <th>방문일시</th>
                   <th>성명</th>
@@ -586,6 +612,23 @@
             </div>
             <div class="table-header-actions">
               <span id="boothFilteredCount" class="count-summary-badge">표시 중 0건</span>
+              <button
+                type="button"
+                id="boothSelectAllBtn"
+                class="btn btn--secondary btn--sm"
+                title="현재 표시된 부스 출석 명단 전체 선택 / 해제"
+              >
+                전체 선택
+              </button>
+              <button
+                type="button"
+                id="boothDeleteSelectedBtn"
+                class="btn btn--danger-outline btn--sm"
+                title="선택한 부스 출석 기록을 DB에서 삭제"
+                disabled
+              >
+                선택 삭제
+              </button>
               <button
                 type="button"
                 id="boothCopyTableBtn"
@@ -662,6 +705,15 @@
             <table class="data-table" aria-label="부스별 참가자 신청 명단">
               <thead>
                 <tr>
+                  <th class="col-check">
+                    <input
+                      type="checkbox"
+                      id="boothSelectAllCheckbox"
+                      class="table-row-checkbox"
+                      aria-label="부스 출석 명단 전체 선택"
+                      title="현재 표시된 부스 출석 명단 전체 선택"
+                    />
+                  </th>
                   <th class="col-num">연번</th>
                   <th>출석일시</th>
                   <th>부스명</th>

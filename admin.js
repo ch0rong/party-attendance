@@ -1583,6 +1583,166 @@ async function deleteBoothEntryApi(payload) {
   return postGasAdminAction('deleteBoothEntry', payload);
 }
 
+async function deleteGuestbookEntriesBulkApi(entries, onProgress) {
+  const sortedDesc = [...entries].sort((a, b) => (Number(b.rowIndex) || 0) - (Number(a.rowIndex) || 0));
+
+  if (IS_TEST_MODE) {
+    const gbList = getLocalStorageArray(STORAGE_KEY_GUESTBOOK);
+    let deletedCount = 0;
+    sortedDesc.forEach((entry) => {
+      const arrIdx = (Number(entry.rowIndex) || 0) - 2;
+      if (arrIdx >= 0 && arrIdx < gbList.length) {
+        gbList.splice(arrIdx, 1);
+        deletedCount += 1;
+      }
+    });
+    gbList.forEach((item, idx) => {
+      item.seqNumber = String(idx + 1);
+    });
+    saveLocalStorageArray(STORAGE_KEY_GUESTBOOK, gbList);
+    return {
+      status: 'success',
+      deletedCount,
+      message: `선택한 방명록 ${deletedCount}건이 삭제되었습니다.`,
+    };
+  }
+
+  if (sortedDesc.length === 1) {
+    const entry = sortedDesc[0];
+    return deleteGuestbookEntryApi({
+      rowIndex: entry.rowIndex,
+      expectedOriginal: {
+        attendanceDate: entry.attendanceDate,
+        participantName: entry.participantName,
+        birthDate: entry.birthDate,
+      },
+    });
+  }
+
+  const items = sortedDesc.map((entry) => ({
+    rowIndex: entry.rowIndex,
+    expectedOriginal: {
+      attendanceDate: entry.attendanceDate,
+      participantName: entry.participantName,
+      birthDate: entry.birthDate,
+    },
+  }));
+
+  try {
+    return await postGasAdminAction('deleteGuestbookEntriesBatch', { items });
+  } catch (batchErr) {
+    const errMsg = String((batchErr && batchErr.message) || '');
+    if (!errMsg.includes('지원하지 않는 요청')) {
+      throw batchErr;
+    }
+
+    // Apps Script 미재배포 환경 자동 폴백: 기존 단건 삭제 API를 큰 rowIndex부터 역순 호출
+    let deletedCount = 0;
+    for (let i = 0; i < sortedDesc.length; i++) {
+      const entry = sortedDesc[i];
+      if (typeof onProgress === 'function') onProgress(i + 1, sortedDesc.length);
+      await deleteGuestbookEntryApi({
+        rowIndex: entry.rowIndex,
+        expectedOriginal: {
+          attendanceDate: entry.attendanceDate,
+          participantName: entry.participantName,
+          birthDate: entry.birthDate,
+        },
+      });
+      deletedCount += 1;
+    }
+    return {
+      status: 'success',
+      deletedCount,
+      message: `선택한 방명록 ${deletedCount}건이 삭제되었습니다.`,
+    };
+  }
+}
+
+async function deleteBoothEntriesBulkApi(entries, onProgress) {
+  const sortedDesc = [...entries].sort((a, b) => {
+    const sheetCmp = String(a.sheetName || '').localeCompare(String(b.sheetName || ''));
+    if (sheetCmp !== 0) return sheetCmp;
+    return (Number(b.rowIndex) || 0) - (Number(a.rowIndex) || 0);
+  });
+
+  if (IS_TEST_MODE) {
+    const attList = getLocalStorageArray(STORAGE_KEY_ATTENDANCE);
+    const byRowDesc = [...entries].sort((a, b) => (Number(b.rowIndex) || 0) - (Number(a.rowIndex) || 0));
+    let deletedCount = 0;
+    byRowDesc.forEach((entry) => {
+      const arrIdx = (Number(entry.rowIndex) || 0) - 2;
+      if (arrIdx >= 0 && arrIdx < attList.length) {
+        attList.splice(arrIdx, 1);
+        deletedCount += 1;
+      }
+    });
+    attList.forEach((item, idx) => {
+      item.seqNumber = String(idx + 1);
+    });
+    saveLocalStorageArray(STORAGE_KEY_ATTENDANCE, attList);
+    return {
+      status: 'success',
+      deletedCount,
+      message: `선택한 부스 출석 기록 ${deletedCount}건이 삭제되었습니다.`,
+    };
+  }
+
+  if (sortedDesc.length === 1) {
+    const entry = sortedDesc[0];
+    return deleteBoothEntryApi({
+      sheetName: entry.sheetName,
+      rowIndex: entry.rowIndex,
+      expectedOriginal: {
+        attendanceDate: entry.attendanceDate,
+        participantName: entry.participantName,
+        birthDate: entry.birthDate,
+      },
+    });
+  }
+
+  const items = sortedDesc.map((entry) => ({
+    sheetName: entry.sheetName,
+    rowIndex: entry.rowIndex,
+    expectedOriginal: {
+      attendanceDate: entry.attendanceDate,
+      participantName: entry.participantName,
+      birthDate: entry.birthDate,
+    },
+  }));
+
+  try {
+    return await postGasAdminAction('deleteBoothEntriesBatch', { items });
+  } catch (batchErr) {
+    const errMsg = String((batchErr && batchErr.message) || '');
+    if (!errMsg.includes('지원하지 않는 요청')) {
+      throw batchErr;
+    }
+
+    // Apps Script 미재배포 환경 자동 폴백: 기존 단건 삭제 API를 시트별 큰 rowIndex부터 역순 호출
+    let deletedCount = 0;
+    for (let i = 0; i < sortedDesc.length; i++) {
+      const entry = sortedDesc[i];
+      if (typeof onProgress === 'function') onProgress(i + 1, sortedDesc.length);
+      await deleteBoothEntryApi({
+        sheetName: entry.sheetName,
+        rowIndex: entry.rowIndex,
+        expectedOriginal: {
+          attendanceDate: entry.attendanceDate,
+          participantName: entry.participantName,
+          birthDate: entry.birthDate,
+        },
+      });
+      deletedCount += 1;
+    }
+    return {
+      status: 'success',
+      deletedCount,
+      message: `선택한 부스 출석 기록 ${deletedCount}건이 삭제되었습니다.`,
+    };
+  }
+}
+
 async function adminRegisterGuestbookApi(payload) {
   if (IS_TEST_MODE) {
     const kstNow = formatKstDateTimeNow();
@@ -1663,7 +1823,7 @@ async function adminRegisterBoothAttendanceApi(payload) {
         status: 'guestbook_required',
         canOverride: true,
         message:
-          '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)',
+          '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)\n방명록에 입력한 이름·생년월일과 다를 경우 현장 스태프에게 문의해 주세요.',
       };
     }
 
@@ -2032,6 +2192,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const gbStatGenderRatio = document.getElementById('gbStatGenderRatio');
   const gbStatGenderDetail = document.getElementById('gbStatGenderDetail');
   const gbFilteredCount = document.getElementById('gbFilteredCount');
+  const gbSelectAllBtn = document.getElementById('gbSelectAllBtn');
+  const gbDeleteSelectedBtn = document.getElementById('gbDeleteSelectedBtn');
+  const gbSelectAllCheckbox = document.getElementById('gbSelectAllCheckbox');
   const gbCopyTableBtn = document.getElementById('gbCopyTableBtn');
   const gbExportExcelBtn = document.getElementById('gbExportExcelBtn');
   const gbExportPdfBtn = document.getElementById('gbExportPdfBtn');
@@ -2055,6 +2218,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const boothSummaryCards = document.getElementById('boothSummaryCards');
   const boothTableTitle = document.getElementById('boothTableTitle');
   const boothFilteredCount = document.getElementById('boothFilteredCount');
+  const boothSelectAllBtn = document.getElementById('boothSelectAllBtn');
+  const boothDeleteSelectedBtn = document.getElementById('boothDeleteSelectedBtn');
+  const boothSelectAllCheckbox = document.getElementById('boothSelectAllCheckbox');
   const boothCopyTableBtn = document.getElementById('boothCopyTableBtn');
   const boothExportExcelBtn = document.getElementById('boothExportExcelBtn');
   const boothExportPdfBtn = document.getElementById('boothExportPdfBtn');
@@ -2996,10 +3162,78 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const selectedGuestbookKeys = new Set();
+  const selectedBoothKeys = new Set();
+
+  function getGuestbookSelectionKey(entry) {
+    return `gb::${entry.rowIndex}::${entry.attendanceDate}::${entry.participantName}::${entry.birthDate}`;
+  }
+
+  function getBoothSelectionKey(entry) {
+    return `booth::${entry.sheetName}::${entry.rowIndex}::${entry.attendanceDate}::${entry.participantName}::${entry.birthDate}`;
+  }
+
+  function getSelectedVisibleGuestbookEntries(filtered) {
+    return filtered.filter((entry) => selectedGuestbookKeys.has(getGuestbookSelectionKey(entry)));
+  }
+
+  function getSelectedVisibleBoothEntries(filtered) {
+    return filtered.filter((entry) => selectedBoothKeys.has(getBoothSelectionKey(entry)));
+  }
+
+  function syncGuestbookSelectionUi(filtered) {
+    const totalVisible = filtered.length;
+    const selectedVisible = getSelectedVisibleGuestbookEntries(filtered);
+    const selectedCount = selectedVisible.length;
+    const allSelected = totalVisible > 0 && selectedCount === totalVisible;
+
+    if (gbSelectAllCheckbox) {
+      gbSelectAllCheckbox.disabled = totalVisible === 0;
+      gbSelectAllCheckbox.checked = allSelected;
+      gbSelectAllCheckbox.indeterminate = selectedCount > 0 && selectedCount < totalVisible;
+    }
+    if (gbSelectAllBtn) {
+      gbSelectAllBtn.disabled = totalVisible === 0;
+      gbSelectAllBtn.textContent = allSelected ? '전체 해제' : '전체 선택';
+    }
+    if (gbDeleteSelectedBtn) {
+      gbDeleteSelectedBtn.disabled = selectedCount === 0;
+      gbDeleteSelectedBtn.textContent =
+        selectedCount > 0 ? `선택 삭제 (${selectedCount})` : '선택 삭제';
+    }
+  }
+
+  function syncBoothSelectionUi(filtered) {
+    const totalVisible = filtered.length;
+    const selectedVisible = getSelectedVisibleBoothEntries(filtered);
+    const selectedCount = selectedVisible.length;
+    const allSelected = totalVisible > 0 && selectedCount === totalVisible;
+
+    if (boothSelectAllCheckbox) {
+      boothSelectAllCheckbox.disabled = totalVisible === 0;
+      boothSelectAllCheckbox.checked = allSelected;
+      boothSelectAllCheckbox.indeterminate = selectedCount > 0 && selectedCount < totalVisible;
+    }
+    if (boothSelectAllBtn) {
+      boothSelectAllBtn.disabled = totalVisible === 0;
+      boothSelectAllBtn.textContent = allSelected ? '전체 해제' : '전체 선택';
+    }
+    if (boothDeleteSelectedBtn) {
+      boothDeleteSelectedBtn.disabled = selectedCount === 0;
+      boothDeleteSelectedBtn.textContent =
+        selectedCount > 0 ? `선택 삭제 (${selectedCount})` : '선택 삭제';
+    }
+  }
+
   function renderGuestbookTable() {
     const rawQuery = gbSearchInput.value.trim();
     const tokens = tokenizeSearchQuery(rawQuery);
     const filtered = getFilteredGuestbookEntries();
+
+    const validGbKeys = new Set(cachedGuestbookEntries.map(getGuestbookSelectionKey));
+    Array.from(selectedGuestbookKeys).forEach((k) => {
+      if (!validGbKeys.has(k)) selectedGuestbookKeys.delete(k);
+    });
 
     updateQuickSearchControls(
       {
@@ -3016,6 +3250,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (gbExportExcelBtn) gbExportExcelBtn.disabled = filtered.length === 0;
     if (gbExportPdfBtn) gbExportPdfBtn.disabled = filtered.length === 0;
     if (gbCopyTableBtn) gbCopyTableBtn.disabled = filtered.length === 0;
+    syncGuestbookSelectionUi(filtered);
     gbTableBody.innerHTML = '';
 
     if (filtered.length === 0) {
@@ -3037,6 +3272,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
     filtered.forEach((entry) => {
       const tr = document.createElement('tr');
+      const rowKey = getGuestbookSelectionKey(entry);
+      const isChecked = selectedGuestbookKeys.has(rowKey);
+      if (isChecked) tr.classList.add('is-selected');
+
+      const tdCheck = document.createElement('td');
+      tdCheck.className = 'col-check';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'table-row-checkbox';
+      checkbox.checked = isChecked;
+      checkbox.setAttribute('aria-label', `${entry.participantName} 방명록 선택`);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) {
+          selectedGuestbookKeys.add(rowKey);
+          tr.classList.add('is-selected');
+        } else {
+          selectedGuestbookKeys.delete(rowKey);
+          tr.classList.remove('is-selected');
+        }
+        syncGuestbookSelectionUi(getFilteredGuestbookEntries());
+      });
+      tdCheck.appendChild(checkbox);
 
       const tdSeq = document.createElement('td');
       tdSeq.className = 'col-num';
@@ -3086,6 +3343,7 @@ document.addEventListener('DOMContentLoaded', () => {
       editBtn.addEventListener('click', () => openParticipantEditModal('guestbook', entry));
       tdAction.appendChild(editBtn);
 
+      tr.appendChild(tdCheck);
       tr.appendChild(tdSeq);
       tr.appendChild(tdTime);
       tr.appendChild(tdName);
@@ -3256,6 +3514,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const tokens = tokenizeSearchQuery(rawQuery);
     const filtered = getFilteredBoothAttendanceEntries();
 
+    const validBoothKeys = new Set(cachedBoothAttendanceEntries.map(getBoothSelectionKey));
+    Array.from(selectedBoothKeys).forEach((k) => {
+      if (!validBoothKeys.has(k)) selectedBoothKeys.delete(k);
+    });
+
     updateQuickSearchControls(
       {
         searchBox: boothSearchBox,
@@ -3280,6 +3543,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (boothExportExcelBtn) boothExportExcelBtn.disabled = filtered.length === 0;
     if (boothExportPdfBtn) boothExportPdfBtn.disabled = filtered.length === 0;
     if (boothCopyTableBtn) boothCopyTableBtn.disabled = filtered.length === 0;
+    syncBoothSelectionUi(filtered);
     boothTableBody.innerHTML = '';
 
     if (filtered.length === 0) {
@@ -3305,6 +3569,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
     filtered.forEach((entry) => {
       const tr = document.createElement('tr');
+      const rowKey = getBoothSelectionKey(entry);
+      const isChecked = selectedBoothKeys.has(rowKey);
+      if (isChecked) tr.classList.add('is-selected');
+
+      const tdCheck = document.createElement('td');
+      tdCheck.className = 'col-check';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'table-row-checkbox';
+      checkbox.checked = isChecked;
+      checkbox.setAttribute('aria-label', `${entry.participantName} 부스 출석 선택`);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) {
+          selectedBoothKeys.add(rowKey);
+          tr.classList.add('is-selected');
+        } else {
+          selectedBoothKeys.delete(rowKey);
+          tr.classList.remove('is-selected');
+        }
+        syncBoothSelectionUi(getFilteredBoothAttendanceEntries());
+      });
+      tdCheck.appendChild(checkbox);
 
       const tdSeq = document.createElement('td');
       tdSeq.className = 'col-num';
@@ -3363,6 +3649,7 @@ document.addEventListener('DOMContentLoaded', () => {
       editBtn.addEventListener('click', () => openParticipantEditModal('booth', entry));
       tdAction.appendChild(editBtn);
 
+      tr.appendChild(tdCheck);
       tr.appendChild(tdSeq);
       tr.appendChild(tdTime);
       tr.appendChild(tdBooth);
@@ -3376,6 +3663,134 @@ document.addEventListener('DOMContentLoaded', () => {
       tr.appendChild(tdMaterial);
       tr.appendChild(tdAction);
       boothTableBody.appendChild(tr);
+    });
+  }
+
+  function toggleSelectAllGuestbook(forceChecked) {
+    const filtered = getFilteredGuestbookEntries();
+    if (filtered.length === 0) return;
+    const allSelected =
+      getSelectedVisibleGuestbookEntries(filtered).length === filtered.length;
+    const nextState = typeof forceChecked === 'boolean' ? forceChecked : !allSelected;
+
+    filtered.forEach((entry) => {
+      const key = getGuestbookSelectionKey(entry);
+      if (nextState) {
+        selectedGuestbookKeys.add(key);
+      } else {
+        selectedGuestbookKeys.delete(key);
+      }
+    });
+    renderGuestbookTable();
+  }
+
+  function toggleSelectAllBooths(forceChecked) {
+    const filtered = getFilteredBoothAttendanceEntries();
+    if (filtered.length === 0) return;
+    const allSelected =
+      getSelectedVisibleBoothEntries(filtered).length === filtered.length;
+    const nextState = typeof forceChecked === 'boolean' ? forceChecked : !allSelected;
+
+    filtered.forEach((entry) => {
+      const key = getBoothSelectionKey(entry);
+      if (nextState) {
+        selectedBoothKeys.add(key);
+      } else {
+        selectedBoothKeys.delete(key);
+      }
+    });
+    renderBoothAttendanceTable();
+  }
+
+  if (gbSelectAllBtn) {
+    gbSelectAllBtn.addEventListener('click', () => toggleSelectAllGuestbook());
+  }
+  if (gbSelectAllCheckbox) {
+    gbSelectAllCheckbox.addEventListener('change', () => {
+      toggleSelectAllGuestbook(gbSelectAllCheckbox.checked);
+    });
+  }
+  if (boothSelectAllBtn) {
+    boothSelectAllBtn.addEventListener('click', () => toggleSelectAllBooths());
+  }
+  if (boothSelectAllCheckbox) {
+    boothSelectAllCheckbox.addEventListener('change', () => {
+      toggleSelectAllBooths(boothSelectAllCheckbox.checked);
+    });
+  }
+
+  if (gbDeleteSelectedBtn) {
+    gbDeleteSelectedBtn.addEventListener('click', async () => {
+      const filtered = getFilteredGuestbookEntries();
+      const targets = getSelectedVisibleGuestbookEntries(filtered);
+      if (targets.length === 0) return;
+
+      const confirmed = window.confirm(
+        `선택한 방명록 ${targets.length}건을 DB(구글 시트)에서 영구 삭제하시겠습니까?\n삭제된 기록은 복구할 수 없습니다.`
+      );
+      if (!confirmed) return;
+
+      gbDeleteSelectedBtn.disabled = true;
+      gbDeleteSelectedBtn.textContent = `삭제 중... (0/${targets.length})`;
+      if (gbSelectAllBtn) gbSelectAllBtn.disabled = true;
+      if (gbSelectAllCheckbox) gbSelectAllCheckbox.disabled = true;
+
+      try {
+        const result = await deleteGuestbookEntriesBulkApi(targets, (done, total) => {
+          gbDeleteSelectedBtn.textContent = `삭제 중... (${done}/${total})`;
+        });
+        targets.forEach((entry) => selectedGuestbookKeys.delete(getGuestbookSelectionKey(entry)));
+        await loadDashboardData({ silent: true });
+        showDashboardFeedback(
+          result.message || `선택한 방명록 ${targets.length}건이 삭제되었습니다.`,
+          'info'
+        );
+      } catch (err) {
+        if (handleUnauthorizedError(err)) return;
+        showDashboardFeedback(
+          `방명록 선택 삭제 중 오류가 발생했습니다: ${err.message || '잠시 후 다시 시도해 주세요.'}`,
+          'danger'
+        );
+        await loadDashboardData({ silent: true });
+      }
+    });
+  }
+
+  if (boothDeleteSelectedBtn) {
+    boothDeleteSelectedBtn.addEventListener('click', async () => {
+      const filtered = getFilteredBoothAttendanceEntries();
+      const targets = getSelectedVisibleBoothEntries(filtered);
+      if (targets.length === 0) return;
+
+      const boothLabel = getSelectedBoothExportLabel();
+      const confirmed = window.confirm(
+        `[${boothLabel}] 선택한 부스 출석 기록 ${targets.length}건을 DB(구글 시트)에서 영구 삭제하시겠습니까?\n삭제된 기록은 복구할 수 없습니다.`
+      );
+      if (!confirmed) return;
+
+      boothDeleteSelectedBtn.disabled = true;
+      boothDeleteSelectedBtn.textContent = `삭제 중... (0/${targets.length})`;
+      if (boothSelectAllBtn) boothSelectAllBtn.disabled = true;
+      if (boothSelectAllCheckbox) boothSelectAllCheckbox.disabled = true;
+
+      try {
+        const result = await deleteBoothEntriesBulkApi(targets, (done, total) => {
+          boothDeleteSelectedBtn.textContent = `삭제 중... (${done}/${total})`;
+        });
+        targets.forEach((entry) => selectedBoothKeys.delete(getBoothSelectionKey(entry)));
+        await loadDashboardData({ silent: true });
+        showDashboardFeedback(
+          result.message || `선택한 부스 출석 기록 ${targets.length}건이 삭제되었습니다.`,
+          'info'
+        );
+      } catch (err) {
+        if (handleUnauthorizedError(err)) return;
+        showDashboardFeedback(
+          `부스 출석 선택 삭제 중 오류가 발생했습니다: ${err.message || '잠시 후 다시 시도해 주세요.'}`,
+          'danger'
+        );
+        await loadDashboardData({ silent: true });
+      }
     });
   }
 

@@ -2461,6 +2461,30 @@ body.modal-open {
   background-color: #f8fbff;
 }
 
+.data-table tbody tr.is-selected {
+  background-color: #eff6ff;
+}
+
+.data-table tbody tr.is-selected:hover {
+  background-color: #e0edff;
+}
+
+.data-table .col-check {
+  width: 40px;
+  text-align: center;
+  padding-left: 10px;
+  padding-right: 6px;
+}
+
+.table-row-checkbox {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
 .data-table .col-num {
   width: 52px;
   text-align: center;

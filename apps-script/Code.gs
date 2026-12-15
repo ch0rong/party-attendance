@@ -94,7 +94,7 @@ const ALLOWED_YOUTH_CATEGORIES = ['거주', '재직', '재학', '활동', '기�
 const ALLOWED_GENDERS = ['여', '남'];
 const ORG_CATEGORY_VALUE = '기관/단체';
 const ERROR_MSG_GUESTBOOK_REQUIRED =
-  '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
+  '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)\n방명록에 입력한 이름·생년월일과 다를 경우 현장 스태프에게 문의해 주세요.';
 const ERROR_MSG_DUPLICATE_BOOTH = '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.';
 const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.';
 const ERROR_MSG_DUPLICATE_DEVICE_BOOTH =
@@ -126,8 +126,10 @@ const ADMIN_ACTIONS = [
   'getDashboardData',
   'updateGuestbookEntry',
   'deleteGuestbookEntry',
+  'deleteGuestbookEntriesBatch',
   'updateBoothEntry',
   'deleteBoothEntry',
+  'deleteBoothEntriesBatch',
   'adminRegisterGuestbook',
   'adminRegisterBoothAttendance',
 ];
@@ -317,11 +319,17 @@ function doPost(e) {
     if (action === 'deleteGuestbookEntry') {
       return handleDeleteGuestbookEntry(payload);
     }
+    if (action === 'deleteGuestbookEntriesBatch') {
+      return handleDeleteGuestbookEntriesBatch(payload);
+    }
     if (action === 'updateBoothEntry') {
       return handleUpdateBoothEntry(payload, serverNow);
     }
     if (action === 'deleteBoothEntry') {
       return handleDeleteBoothEntry(payload);
+    }
+    if (action === 'deleteBoothEntriesBatch') {
+      return handleDeleteBoothEntriesBatch(payload);
     }
     if (action === 'adminRegisterGuestbook') {
       return handleAdminRegisterGuestbook(payload, serverNow);
@@ -1668,6 +1676,95 @@ function handleDeleteGuestbookEntry(payload) {
 }
 
 /**
+ * 방명록 다건 일괄 삭제 (체크박스 선택 삭제용 · 큰 rowIndex부터 역순 삭제)
+ */
+function handleDeleteGuestbookEntriesBatch(payload) {
+  const items = Array.isArray(payload && payload.items) ? payload.items : [];
+  if (items.length === 0) {
+    return createJsonResponse({
+      status: 'error',
+      message: '삭제할 방명록 항목을 선택해주세요.',
+    });
+  }
+
+  const gbSheet = getOrCreateSheet(SHEET_GUESTBOOK, GUESTBOOK_HEADERS);
+  const gbLastRow = gbSheet.getLastRow();
+  if (gbLastRow < 2) {
+    return createJsonResponse({
+      status: 'not_found',
+      message: '삭제할 방명록 기록이 없습니다.',
+    });
+  }
+
+  const sortedItems = items
+    .map(function (it) {
+      return {
+        rowIndex: parseInt(it && it.rowIndex, 10),
+        expectedOriginal: (it && it.expectedOriginal) || null,
+      };
+    })
+    .filter(function (it) {
+      return !isNaN(it.rowIndex) && it.rowIndex >= 2;
+    })
+    .sort(function (a, b) {
+      return b.rowIndex - a.rowIndex;
+    });
+
+  const seenRows = {};
+  const affectedDates = {};
+  var deletedCount = 0;
+  var skippedCount = 0;
+
+  for (var i = 0; i < sortedItems.length; i++) {
+    var item = sortedItems[i];
+    if (seenRows[item.rowIndex]) continue;
+    seenRows[item.rowIndex] = true;
+
+    if (item.rowIndex > gbSheet.getLastRow()) {
+      skippedCount += 1;
+      continue;
+    }
+
+    var currentRow = gbSheet
+      .getRange(item.rowIndex, 1, 1, GUESTBOOK_HEADERS.length)
+      .getDisplayValues()[0];
+    if (!verifyExpectedOriginalMatch(currentRow, item.expectedOriginal)) {
+      skippedCount += 1;
+      continue;
+    }
+
+    var deletedDate = normalizeDateToYyyyMmDd(currentRow[1], String(currentRow[1] || '').trim());
+    if (deletedDate) affectedDates[deletedDate] = true;
+    gbSheet.deleteRow(item.rowIndex);
+    deletedCount += 1;
+  }
+
+  if (deletedCount > 0) {
+    renumberSheetSequenceColumn(gbSheet);
+    Object.keys(affectedDates).forEach(function (d) {
+      invalidateGuestbookDayCache(d);
+    });
+  }
+
+  if (deletedCount === 0) {
+    return createJsonResponse({
+      status: 'conflict',
+      message: '선택한 방명록 데이터가 이미 변경되었거나 삭제되었습니다. 새로고침 후 다시 시도해주세요.',
+    });
+  }
+
+  return createJsonResponse({
+    status: 'success',
+    deletedCount: deletedCount,
+    skippedCount: skippedCount,
+    message:
+      skippedCount > 0
+        ? '선택한 방명록 ' + deletedCount + '건이 삭제되었습니다. (이미 변경된 ' + skippedCount + '건 제외)'
+        : '선택한 방명록 ' + deletedCount + '건이 삭제되었습니다.',
+  });
+}
+
+/**
  * 부스 출석부 단건 수정
  */
 function handleUpdateBoothEntry(payload, serverNow) {
@@ -1820,6 +1917,99 @@ function handleDeleteBoothEntry(payload) {
   return createJsonResponse({
     status: 'success',
     message: '부스 출석 기록이 삭제되었습니다.',
+  });
+}
+
+/**
+ * 부스 출석부 다건 일괄 삭제 (체크박스 선택 삭제용 · 시트별 큰 rowIndex부터 역순 삭제)
+ */
+function handleDeleteBoothEntriesBatch(payload) {
+  const items = Array.isArray(payload && payload.items) ? payload.items : [];
+  if (items.length === 0) {
+    return createJsonResponse({
+      status: 'error',
+      message: '삭제할 부스 출석 항목을 선택해주세요.',
+    });
+  }
+
+  const ss = getTargetSpreadsheet();
+  const grouped = {};
+
+  for (var i = 0; i < items.length; i++) {
+    var raw = items[i] || {};
+    var sName = String(raw.sheetName || '').trim();
+    var rIdx = parseInt(raw.rowIndex, 10);
+    if (!sName || sName.indexOf(PROGRAM_SHEET_PREFIX) !== 0 || isNaN(rIdx) || rIdx < 2) {
+      continue;
+    }
+    if (!grouped[sName]) grouped[sName] = [];
+    grouped[sName].push({
+      rowIndex: rIdx,
+      expectedOriginal: raw.expectedOriginal || null,
+    });
+  }
+
+  var deletedCount = 0;
+  var skippedCount = 0;
+
+  Object.keys(grouped).forEach(function (sheetName) {
+    var sheet = ss.getSheetByName(sheetName);
+    if (!sheet || sheet.getLastRow() < 2) {
+      skippedCount += grouped[sheetName].length;
+      return;
+    }
+    ensureParticipantGenderColumn(sheet, ATTENDANCE_HEADERS);
+
+    var sorted = grouped[sheetName].sort(function (a, b) {
+      return b.rowIndex - a.rowIndex;
+    });
+
+    var seenRows = {};
+    var sheetDeleted = 0;
+
+    for (var j = 0; j < sorted.length; j++) {
+      var item = sorted[j];
+      if (seenRows[item.rowIndex]) continue;
+      seenRows[item.rowIndex] = true;
+
+      if (item.rowIndex > sheet.getLastRow()) {
+        skippedCount += 1;
+        continue;
+      }
+
+      var currentRow = sheet
+        .getRange(item.rowIndex, 1, 1, ATTENDANCE_HEADERS.length)
+        .getDisplayValues()[0];
+      if (!verifyExpectedOriginalMatch(currentRow, item.expectedOriginal)) {
+        skippedCount += 1;
+        continue;
+      }
+
+      sheet.deleteRow(item.rowIndex);
+      sheetDeleted += 1;
+      deletedCount += 1;
+    }
+
+    if (sheetDeleted > 0) {
+      renumberSheetSequenceColumn(sheet);
+    }
+  });
+
+  if (deletedCount === 0) {
+    return createJsonResponse({
+      status: 'conflict',
+      message: '선택한 출석부 데이터가 이미 변경되었거나 삭제되었습니다. 새로고침 후 다시 시도해주세요.',
+    });
+  }
+
+  return createJsonResponse({
+    status: 'success',
+    deletedCount: deletedCount,
+    skippedCount: skippedCount,
+    message:
+      skippedCount > 0
+        ? '선택한 부스 출석 기록 ' + deletedCount + '건이 삭제되었습니다. (이미 변경된 ' + skippedCount + '건 제외)'
+        : '선택한 부스 출석 기록 ' + deletedCount + '건이 삭제되었습니다.',
   });
 }
 
