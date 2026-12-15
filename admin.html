@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>부스별 출석 QR 관리 | 2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</title>
+  <title>부스별 출석 QR 관리 | 2026 네트워킹 파티 &lt;응답하라 더누림&gt;</title>
   <link rel="dns-prefetch" href="https://script.google.com" />
   <link rel="preconnect" href="https://script.google.com" crossorigin />
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
@@ -35,7 +35,7 @@
     <!-- 행사 안내 상단 배너 -->
     <section class="party-banner" aria-label="행사 개요">
       <span class="party-banner-chip">2026.12.16(수) 16:00~21:00</span>
-      <h1 class="party-banner-title">연말 네트워킹 파티 &lt;응답하라 더누림&gt;</h1>
+      <h1 class="party-banner-title">네트워킹 파티 &lt;응답하라 더누림&gt;</h1>
       <p class="party-banner-sub">부스별 출석부 QR코드 발급 · 방명록 및 부스별 신청 현황 통합 관리</p>
     </section>
 
@@ -335,7 +335,7 @@
             <div class="summary-box" style="margin-top: 0;">
               <div class="summary-row">
                 <span class="summary-key">행사명</span>
-                <span class="summary-val">연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+                <span class="summary-val">네트워킹 파티 &lt;응답하라 더누림&gt;</span>
               </div>
               <div class="summary-row">
                 <span class="summary-key">QR 유형</span>
@@ -443,7 +443,7 @@
             <div>
               <h2 class="card-title" style="margin-bottom: 2px;">방명록(입장 등록) 명단</h2>
               <p class="card-subtitle">
-                오타·생년월일·성별 수정 시 부스 출석부도 자동 동기화 · 연번/성별/생년월일/청년구분/이름 엑셀 추출 지원
+                오타·생년월일·성별 수정 시 부스 출석부도 자동 동기화 · 엑셀 및 PDF 명단 추출 지원
               </p>
             </div>
             <div class="table-header-actions">
@@ -468,6 +468,20 @@
                   <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
                 <span>엑셀 다운로드</span>
+              </button>
+              <button
+                type="button"
+                id="gbExportPdfBtn"
+                class="btn btn--pdf btn--sm"
+                title="화면에 표시된 방명록 명단(연번~동의)을 PDF 파일로 다운로드"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+                <span>PDF 다운로드</span>
               </button>
               <button type="button" id="openManualGuestbookModalBtn" class="btn btn--primary btn--sm">
                 + 방명록 수기 등록
@@ -567,7 +581,7 @@
             <div>
               <h2 id="boothTableTitle" class="card-title" style="margin-bottom: 2px;">전체 부스 참가자 명단</h2>
               <p class="card-subtitle">
-                오타 수정 및 잘못 등록된 중복 건 정리(수정/삭제) · 연번/성별/생년월일/청년구분/이름 엑셀 추출 지원
+                오타 수정 및 잘못 등록된 중복 건 정리(수정/삭제) · 엑셀 및 PDF 출석부 추출 지원
               </p>
             </div>
             <div class="table-header-actions">
@@ -592,6 +606,20 @@
                   <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
                 <span>엑셀 다운로드</span>
+              </button>
+              <button
+                type="button"
+                id="boothExportPdfBtn"
+                class="btn btn--pdf btn--sm"
+                title="화면에 표시된 부스 출석 명단(연번~동의)을 PDF 파일로 다운로드"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+                <span>PDF 다운로드</span>
               </button>
             </div>
           </div>

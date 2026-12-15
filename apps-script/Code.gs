@@ -1,5 +1,5 @@
 /**
- * 광주시 청년지원센터 - 2026 연말 네트워킹 파티 <응답하라 더누림>
+ * 광주시 청년지원센터 - 2026 네트워킹 파티 <응답하라 더누림>
  * 부스별 출석부 QR 웹 애플리케이션 Google Apps Script 백엔드 (apps-script/Code.gs)
  *
  * [전용 시트 구성]
@@ -94,7 +94,7 @@ const ALLOWED_YOUTH_CATEGORIES = ['거주', '재직', '재학', '활동', '기�
 const ALLOWED_GENDERS = ['여', '남'];
 const ORG_CATEGORY_VALUE = '기관/단체';
 const ERROR_MSG_GUESTBOOK_REQUIRED =
-  '방명록이 접수되지 않았습니다. 입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요. (1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
+  '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
 const ERROR_MSG_DUPLICATE_BOOTH = '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.';
 const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.';
 const ERROR_MSG_DUPLICATE_DEVICE_BOOTH =

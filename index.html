@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <meta name="theme-color" content="#ffffff" />
   <meta name="format-detection" content="telephone=no" />
-  <title>출석 등록 | 2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</title>
+  <title>출석 등록 | 2026 네트워킹 파티 &lt;응답하라 더누림&gt;</title>
   <link rel="dns-prefetch" href="https://script.google.com" />
   <link rel="preconnect" href="https://script.google.com" crossorigin />
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
@@ -58,7 +58,7 @@
 
     <!-- 3. 활성화 시각 이전 대기 화면 (1초마다 체크, 도달 시 자동 폼 전환) -->
     <section id="waitingSection" class="card state-card waiting-card hidden" aria-live="polite">
-      <span class="event-kicker">2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+      <span class="event-kicker">2026 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
       <h1 id="waitingBoothName" class="waiting-booth-name"></h1>
       <p id="waitingProgramTime" class="waiting-time-pill hidden"></p>
 
@@ -91,7 +91,7 @@
 
     <!-- 3-2. 방명록 선작성 안내 화면 (프로그램 출석 전 방명록 미접수 시 표시) -->
     <section id="guestbookRequiredSection" class="card state-card guestbook-gate-card hidden" aria-live="polite">
-      <span class="event-kicker">2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+      <span class="event-kicker">2026 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
       <h1 id="gateBoothName" class="waiting-booth-name"></h1>
 
       <div class="state-icon state-icon--guide" aria-hidden="true">
@@ -123,8 +123,8 @@
         </div>
       </div>
 
-      <button type="button" id="alreadyDidGuestbookBtn" class="btn btn--secondary btn--full gate-fallback-btn">
-        이미 방명록을 작성했어요 (출석 폼 열기)
+      <button type="button" id="alreadyDidGuestbookBtn" class="btn btn--orange btn--full gate-fallback-btn">
+        이미 방명록을 작성했어요 (출석하기)
       </button>
       <p class="waiting-subtext" style="margin-top: 8px;">
         다른 카메라 앱·브라우저로 방명록을 작성하신 경우 위 버튼을 눌러 본인 확인 후 출석할 수 있습니다.
@@ -135,7 +135,7 @@
     <section id="formSection" class="card card--compact hidden">
       <div class="checkin-header">
         <div class="checkin-header-top">
-          <span class="event-kicker">2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+          <span class="event-kicker">2026 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
           <div class="checkin-badges">
             <span id="qrTypeBadge" class="badge badge--primary">프로그램 출석</span>
             <span id="testModeBadge" class="badge badge--test hidden">테스트</span>
@@ -352,9 +352,9 @@
 
       <!-- 완료 핵심 강조 안내문 -->
       <div id="instructorCallout" class="instructor-callout" role="status">
-        <span id="completeCalloutTag" class="instructor-callout-tag">현장 강사님 확인용</span>
+        <span id="completeCalloutTag" class="instructor-callout-tag">강사님 확인용</span>
         <h1 id="completeCalloutTitle" class="instructor-callout-title">
-          출석이 완료되었습니다.<br />현장 강사님께 이 화면을 보여주세요.
+          출석이 완료되었습니다.<br />강사님께 이 화면을 보여주세요.
         </h1>
       </div>
 
@@ -371,13 +371,13 @@
         <div class="live-auth-motion-track" aria-hidden="true">
           <div class="live-auth-motion-bar"></div>
         </div>
-        <p class="live-auth-hint">실시간 시각과 인증 바가 움직이는 화면만 인정됩니다 (캡쳐본 불가)</p>
+        <p class="live-auth-hint">실시간 시각과 인증 바가 움직이는 화면만 인정됩니다.<br />(캡쳐본 불가)</p>
       </div>
 
       <div class="summary-box summary-box--complete">
         <div class="summary-row">
           <span class="summary-key">행사명</span>
-          <span class="summary-val">연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+          <span class="summary-val">네트워킹 파티 &lt;응답하라 더누림&gt;</span>
         </div>
         <div class="summary-row">
           <span id="summaryBoothKey" class="summary-key">부스명</span>
@@ -408,7 +408,7 @@
 
     <!-- 6. 중복 참여 불가 전용 안내 화면 (완료 화면과 완전 분리) -->
     <section id="duplicateSection" class="card state-card duplicate-card hidden" aria-live="assertive">
-      <span class="event-kicker">2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
+      <span class="event-kicker">2026 네트워킹 파티 &lt;응답하라 더누림&gt;</span>
       <h1 id="duplicateBoothName" class="waiting-booth-name"></h1>
 
       <div class="state-icon state-icon--error state-icon--lg" aria-hidden="true">

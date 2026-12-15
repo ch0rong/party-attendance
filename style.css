@@ -1,5 +1,5 @@
 /* ==========================================================================
-   광주시 청년지원센터 - 2026 연말 네트워킹 파티 <응답하라 더누림>
+   광주시 청년지원센터 - 2026 네트워킹 파티 <응답하라 더누림>
    부스별 출석부 QR 웹 애플리케이션 공통 스타일시트 (style.css)
    ========================================================================== */
 
@@ -512,8 +512,9 @@ textarea {
 }
 
 .gate-fallback-btn {
-  min-height: 44px;
-  font-size: 0.88rem;
+  min-height: 48px;
+  font-size: 0.94rem;
+  font-weight: 700;
 }
 
 .state-icon--success {
@@ -1337,6 +1338,7 @@ body.modal-open {
   font-weight: 700;
   line-height: 1.45;
   word-break: keep-all;
+  white-space: pre-line;
 }
 
 .alert--compact {
@@ -1414,6 +1416,22 @@ body.modal-open {
 .btn--secondary:hover:not(:disabled) {
   background-color: var(--color-surface-subtle);
   border-color: var(--color-text-muted);
+}
+
+.btn--orange {
+  background-color: #f97316;
+  color: #ffffff;
+  border: 1.5px solid #ea580c;
+  box-shadow: 0 4px 14px rgba(249, 115, 22, 0.34);
+}
+
+.btn--orange:hover:not(:disabled) {
+  background-color: #ea580c;
+  border-color: #c2410c;
+}
+
+.btn--orange:active:not(:disabled) {
+  background-color: #c2410c;
 }
 
 .btn--danger-outline {
@@ -1996,6 +2014,16 @@ body.modal-open {
 
 .btn--excel:hover:not(:disabled) {
   background-color: #047857;
+}
+
+.btn--pdf {
+  background-color: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(220, 38, 38, 0.2);
+}
+
+.btn--pdf:hover:not(:disabled) {
+  background-color: #b91c1c;
 }
 
 .badge--female {
@@ -3265,6 +3293,220 @@ html.is-capture-shielded body > *:not(#captureShieldOverlay) {
   line-height: 1.5;
   color: #cbd5e1;
   word-break: keep-all;
+}
+
+/* ==========================================================================
+   관리자 PDF 명단 출력 전용 오프스크린 레이아웃 (A4 가로: 1122px x 794px)
+   ========================================================================== */
+.pdf-export-stage {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  width: 1122px;
+  z-index: -1;
+  pointer-events: none;
+  background-color: #ffffff;
+  font-family: var(--font-main);
+  color: var(--color-text);
+}
+
+.pdf-export-page {
+  width: 1122px;
+  height: 794px;
+  padding: 28px 32px 24px;
+  background-color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.pdf-export-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 2px solid #0f172a;
+  flex-shrink: 0;
+}
+
+.pdf-export-header--compact {
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom-width: 1px;
+  border-bottom-color: var(--color-border-strong);
+}
+
+.pdf-export-header-left {
+  min-width: 0;
+}
+
+.pdf-export-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-primary);
+  margin: 0 0 4px;
+  letter-spacing: -0.01em;
+}
+
+.pdf-export-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--color-text);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.pdf-export-header--compact .pdf-export-title {
+  font-size: 15px;
+}
+
+.pdf-export-subtitle {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+
+.pdf-export-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-export-count-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background-color: var(--color-primary-soft);
+  border: 1px solid #bfdbfe;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.pdf-export-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pdf-export-table-wrap {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background-color: #ffffff;
+}
+
+.pdf-export-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 12px;
+}
+
+.pdf-export-table thead th {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.pdf-export-table tbody td {
+  padding: 8.5px 10px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+  vertical-align: middle;
+  white-space: nowrap;
+  line-height: 1.35;
+}
+
+.pdf-export-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.pdf-export-table .col-num {
+  width: 44px;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-export-table .col-center {
+  text-align: center;
+}
+
+.pdf-export-table .cell-datetime {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-export-table .cell-name {
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.pdf-export-table .cell-birth {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-export-table .cell-booth-name {
+  max-width: 170px;
+  white-space: normal;
+  word-break: keep-all;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.pdf-export-table .cell-org {
+  max-width: 150px;
+  white-space: normal;
+  word-break: keep-all;
+  color: var(--color-text-secondary);
+  line-height: 1.3;
+}
+
+.pdf-export-table .cell-muted {
+  color: var(--color-text-muted);
+}
+
+.pdf-export-table .badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.pdf-export-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 @media print {

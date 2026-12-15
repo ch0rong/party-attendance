@@ -1,5 +1,5 @@
 /**
- * 광주시 청년지원센터 - 2026 연말 네트워킹 파티 <응답하라 더누림>
+ * 광주시 청년지원센터 - 2026 네트워킹 파티 <응답하라 더누림>
  * 참가자 부스별 출석 등록 페이지 로직 (app.js)
  * - GPS 위치 제한 완전 제거
  * - KST(+09:00) 기준 활성화 시작 시각 1초 단위 감시 및 무새로고침 자동 전환
@@ -50,7 +50,7 @@ const ERROR_MSG_INVALID_BIRTH6 = '올바른 생년월일 6자리(예: 960211)를
 const ERROR_MSG_PRIVACY_CONSENT = '개인정보 수집·이용에 동의하지 않으시면 프로그램을 이용할 수 없습니다.';
 const ERROR_MSG_MATERIAL_CONSENT = '재료 수령에 동의하지 않으시면 프로그램을 이용할 수 없습니다.';
 const ERROR_MSG_GUESTBOOK_REQUIRED =
-  '방명록이 접수되지 않았습니다. 입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요. (1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
+  '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)';
 const ERROR_MSG_DUPLICATE_BOOTH = '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.';
 const ERROR_MSG_DUPLICATE_GUESTBOOK = '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.';
 const ERROR_MSG_DUPLICATE_DEVICE_BOOTH =
@@ -67,7 +67,7 @@ const RANDOM_KEY_LENGTH = 16;
 function buildPrivacyModalHtml() {
   return `
       <h3>1. 개인정보 수집·이용 목적</h3>
-      <p>경기도 광주시 청년지원센터는 <strong>2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</strong>의 원활한 행사 운영, 부스별 출석·방문 확인, 참여자 통계 작성, 광주시 청년 해당 여부 확인 및 사업 결과보고를 위하여 아래와 같이 개인정보를 수집·이용합니다.</p>
+      <p>경기도 광주시 청년지원센터는 <strong>2026 네트워킹 파티 &lt;응답하라 더누림&gt;</strong>의 원활한 행사 운영, 부스별 출석·방문 확인, 참여자 통계 작성, 광주시 청년 해당 여부 확인 및 사업 결과보고를 위하여 아래와 같이 개인정보를 수집·이용합니다.</p>
       <h3>2. 수집하는 개인정보 항목</h3>
       <ul>
         <li><strong>필수 항목:</strong> 성명, 성별, 생년월일, 광주시 청년 구분(기관/단체 선택 시 기관/단체명 포함)</li>
@@ -96,7 +96,7 @@ const CONSENT_MODAL_CONTENT = {
       <h3>1. 1인 1회 체험 재료 지급 원칙</h3>
       <ul>
         <li>부스별 체험 재료는 현장 출석 등록을 완료한 참여자 본인에 한하여 <strong>부스당 1인 1회</strong> 지급됩니다.</li>
-        <li>출석 완료 화면을 현장 강사님 또는 운영 스태프에게 확인받은 후 재료를 수령해 주세요.</li>
+        <li>출석 완료 화면을 강사님 또는 운영 스태프에게 확인받은 후 재료를 수령해 주세요.</li>
       </ul>
       <h3>2. 무단 이탈 및 대리 수령 금지</h3>
       <ul>
@@ -106,7 +106,7 @@ const CONSENT_MODAL_CONTENT = {
       <h3>3. 재료 소진 및 파손·분실 주의</h3>
       <ul>
         <li>체험 재료는 한정 수량으로 준비되어 조기 소진될 수 있으며, 수령 후 개인 부주의로 인한 파손·분실 시 추가 지급 또는 교환이 불가합니다.</li>
-        <li>체험 도구 및 재료 사용 시 현장 강사님의 안전 안내에 따라 이용해 주세요.</li>
+        <li>체험 도구 및 재료 사용 시 강사님의 안전 안내에 따라 이용해 주세요.</li>
       </ul>
       <div class="consent-modal-notice">
         ※ 위 체험 재료 수령 기준에 동의하지 않으실 경우 해당 체험 프로그램 이용 및 재료 수령이 불가합니다.
@@ -1255,7 +1255,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (completeCalloutTag) completeCalloutTag.textContent = '방명록 작성 완료';
       if (completeCalloutTitle) {
         completeCalloutTitle.innerHTML =
-          '방명록 작성이 완료되었습니다.<br />즐거운 연말 네트워킹 파티 되세요!';
+          '방명록 작성이 완료되었습니다.<br />즐거운 네트워킹 파티 되세요!';
       }
       if (summaryBoothKey) summaryBoothKey.textContent = '방명록명';
       if (summaryTimeKey) summaryTimeKey.textContent = '작성 완료 시각';
@@ -1265,10 +1265,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } else {
       if (instructorCallout) instructorCallout.classList.remove('instructor-callout--guestbook');
-      if (completeCalloutTag) completeCalloutTag.textContent = '현장 강사님 확인용';
+      if (completeCalloutTag) completeCalloutTag.textContent = '강사님 확인용';
       if (completeCalloutTitle) {
         completeCalloutTitle.innerHTML =
-          '출석이 완료되었습니다.<br />현장 강사님께 이 화면을 보여주세요.';
+          '출석이 완료되었습니다.<br />강사님께 이 화면을 보여주세요.';
       }
       if (summaryBoothKey) summaryBoothKey.textContent = '부스명';
       if (summaryTimeKey) summaryTimeKey.textContent = '출석 완료 시각';
@@ -1808,7 +1808,8 @@ document.addEventListener('DOMContentLoaded', () => {
         showWaitingScreenWithTimer(currentBooth);
         return;
       } else if (result.status === 'guestbook_required') {
-        const msg = result.message || ERROR_MSG_GUESTBOOK_REQUIRED;
+        const rawMsg = result.message || ERROR_MSG_GUESTBOOK_REQUIRED;
+        const msg = String(rawMsg).replace(/\.\s+/g, '.\n');
         showFormAlert(msg);
         window.alert(msg);
         return;

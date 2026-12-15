@@ -1,5 +1,5 @@
 /**
- * 광주시 청년지원센터 - 2026 연말 네트워킹 파티 <응답하라 더누림>
+ * 광주시 청년지원센터 - 2026 네트워킹 파티 <응답하라 더누림>
  * 부스별 출석 QR코드 발급 및 관리자 페이지 로직 (admin.js)
  */
 
@@ -16,7 +16,7 @@ const GAS_WEB_APP_URL = String(APP_CONFIG.GAS_WEB_APP_URL || '').trim();
 const ADMIN_PASSWORD = '1234';
 let adminSessionPassword = '';
 
-const EVENT_TITLE = '2026 연말 네트워킹 파티 <응답하라 더누림>';
+const EVENT_TITLE = '2026 네트워킹 파티 <응답하라 더누림>';
 const DEFAULT_EVENT_DATE = '2026-12-16';
 const DEFAULT_OPEN_TIME = '15:30';
 const DEFAULT_PROGRAM_START = '16:00';
@@ -1663,7 +1663,7 @@ async function adminRegisterBoothAttendanceApi(payload) {
         status: 'guestbook_required',
         canOverride: true,
         message:
-          '방명록이 접수되지 않았습니다. 입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요. (1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)',
+          '방명록이 접수되지 않았습니다.\n입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요.\n(1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)',
       };
     }
 
@@ -2034,6 +2034,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const gbFilteredCount = document.getElementById('gbFilteredCount');
   const gbCopyTableBtn = document.getElementById('gbCopyTableBtn');
   const gbExportExcelBtn = document.getElementById('gbExportExcelBtn');
+  const gbExportPdfBtn = document.getElementById('gbExportPdfBtn');
   const gbSearchBox = document.getElementById('gbSearchBox');
   const gbSearchInput = document.getElementById('gbSearchInput');
   const gbSearchKbdHint = document.getElementById('gbSearchKbdHint');
@@ -2056,6 +2057,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const boothFilteredCount = document.getElementById('boothFilteredCount');
   const boothCopyTableBtn = document.getElementById('boothCopyTableBtn');
   const boothExportExcelBtn = document.getElementById('boothExportExcelBtn');
+  const boothExportPdfBtn = document.getElementById('boothExportPdfBtn');
   const boothSearchBox = document.getElementById('boothSearchBox');
   const boothSearchInput = document.getElementById('boothSearchInput');
   const boothSearchKbdHint = document.getElementById('boothSearchKbdHint');
@@ -2969,15 +2971,6 @@ document.addEventListener('DOMContentLoaded', () => {
     return span;
   }
 
-  function createManualSourceBadge(registrationSource) {
-    if (String(registrationSource || '').trim() !== REGISTRATION_SOURCE_MANUAL) return null;
-    const span = document.createElement('span');
-    span.className = 'badge--manual';
-    span.title = '관리자 수기 등록';
-    span.textContent = '수기';
-    return span;
-  }
-
   function updateQuickSearchControls(
     { searchBox, kbdHint, resultBadge, clearBtn },
     rawQuery,
@@ -3021,6 +3014,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     gbFilteredCount.textContent = `표시 중 ${filtered.length}명 / 전체 ${cachedGuestbookEntries.length}명`;
     if (gbExportExcelBtn) gbExportExcelBtn.disabled = filtered.length === 0;
+    if (gbExportPdfBtn) gbExportPdfBtn.disabled = filtered.length === 0;
     if (gbCopyTableBtn) gbCopyTableBtn.disabled = filtered.length === 0;
     gbTableBody.innerHTML = '';
 
@@ -3055,8 +3049,6 @@ document.addEventListener('DOMContentLoaded', () => {
       const tdName = document.createElement('td');
       tdName.className = 'cell-name';
       appendHighlightedText(tdName, entry.participantName, tokens);
-      const gbManualBadge = createManualSourceBadge(entry.registrationSource);
-      if (gbManualBadge) tdName.appendChild(gbManualBadge);
 
       const tdGender = document.createElement('td');
       tdGender.className = 'col-center';
@@ -3286,6 +3278,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     boothFilteredCount.textContent = `표시 중 ${filtered.length}건 / 전체 ${cachedBoothAttendanceEntries.length}건`;
     if (boothExportExcelBtn) boothExportExcelBtn.disabled = filtered.length === 0;
+    if (boothExportPdfBtn) boothExportPdfBtn.disabled = filtered.length === 0;
     if (boothCopyTableBtn) boothCopyTableBtn.disabled = filtered.length === 0;
     boothTableBody.innerHTML = '';
 
@@ -3329,8 +3322,6 @@ document.addEventListener('DOMContentLoaded', () => {
       const tdName = document.createElement('td');
       tdName.className = 'cell-name';
       appendHighlightedText(tdName, entry.participantName, tokens);
-      const boothManualBadge = createManualSourceBadge(entry.registrationSource);
-      if (boothManualBadge) tdName.appendChild(boothManualBadge);
 
       const tdGender = document.createElement('td');
       tdGender.className = 'col-center';
@@ -3487,6 +3478,519 @@ document.addEventListener('DOMContentLoaded', () => {
         );
       }
     });
+  }
+
+  // ==========================================================================
+  // 방명록 / 부스 출석부 PDF 다운로드 (화면 레이아웃 그대로 · 연번~동의 열만 출력)
+  // ==========================================================================
+  const PDF_CDN_HTML2CANVAS =
+    'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+  const PDF_CDN_JSPDF =
+    'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+  let pdfLibrariesPromise = null;
+
+  function loadExternalScript(src, timeoutMs = 15000) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing && existing.dataset.loaded === 'true') {
+        resolve();
+        return;
+      }
+
+      const script = existing || document.createElement('script');
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(`스크립트 로드 시간 초과: ${src}`));
+      }, timeoutMs);
+
+      const onLoad = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        script.dataset.loaded = 'true';
+        resolve();
+      };
+
+      const onError = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(`스크립트 로드 실패: ${src}`));
+      };
+
+      script.addEventListener('load', onLoad, { once: true });
+      script.addEventListener('error', onError, { once: true });
+
+      if (!existing) {
+        script.src = src;
+        script.async = true;
+        document.head.appendChild(script);
+      }
+    });
+  }
+
+  function ensurePdfLibrariesLoaded() {
+    if (window.html2canvas && window.jspdf && window.jspdf.jsPDF) {
+      return Promise.resolve();
+    }
+    if (!pdfLibrariesPromise) {
+      pdfLibrariesPromise = Promise.all([
+        loadExternalScript(PDF_CDN_HTML2CANVAS),
+        loadExternalScript(PDF_CDN_JSPDF),
+      ])
+        .then(() => {
+          if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) {
+            throw new Error('PDF 변환 라이브러리를 초기화하지 못했습니다.');
+          }
+        })
+        .catch((err) => {
+          pdfLibrariesPromise = null;
+          throw err;
+        });
+    }
+    return pdfLibrariesPromise;
+  }
+
+  function sortEntriesOldestFirst(entries) {
+    return [...entries].sort((a, b) => {
+      const dateCmp = String(a.attendanceDate || '').localeCompare(String(b.attendanceDate || ''));
+      if (dateCmp !== 0) return dateCmp;
+      const timeCmp = String(a.attendanceTime || '').localeCompare(String(b.attendanceTime || ''));
+      if (timeCmp !== 0) return timeCmp;
+      return (Number(a.rowIndex) || 0) - (Number(b.rowIndex) || 0);
+    });
+  }
+
+  function createPdfTableHeader(mode) {
+    const thead = document.createElement('thead');
+    const tr = document.createElement('tr');
+    const columns =
+      mode === 'guestbook'
+        ? [
+            { label: '연번', cls: 'col-num' },
+            { label: '방문일시', cls: '' },
+            { label: '성명', cls: '' },
+            { label: '성별', cls: 'col-center' },
+            { label: '생년월일', cls: '' },
+            { label: '청년여부', cls: '' },
+            { label: '광주시청년구분', cls: '' },
+            { label: '기관/단체명', cls: '' },
+            { label: '동의', cls: 'col-center' },
+          ]
+        : [
+            { label: '연번', cls: 'col-num' },
+            { label: '출석일시', cls: '' },
+            { label: '부스명', cls: '' },
+            { label: '성명', cls: '' },
+            { label: '성별', cls: 'col-center' },
+            { label: '생년월일', cls: '' },
+            { label: '청년여부', cls: '' },
+            { label: '광주시청년구분', cls: '' },
+            { label: '기관/단체명', cls: '' },
+            { label: '개인정보', cls: 'col-center' },
+            { label: '재료수령', cls: 'col-center' },
+          ];
+
+    columns.forEach((col) => {
+      const th = document.createElement('th');
+      if (col.cls) th.className = col.cls;
+      th.textContent = col.label;
+      tr.appendChild(th);
+    });
+    thead.appendChild(tr);
+    return thead;
+  }
+
+  function createPdfTableRow(mode, entry, seqNumber) {
+    const tr = document.createElement('tr');
+
+    const tdSeq = document.createElement('td');
+    tdSeq.className = 'col-num';
+    tdSeq.textContent = String(seqNumber);
+    tr.appendChild(tdSeq);
+
+    const tdTime = document.createElement('td');
+    tdTime.className = 'cell-datetime';
+    tdTime.textContent = `${entry.attendanceDate} ${entry.attendanceTime}`.trim();
+    tr.appendChild(tdTime);
+
+    if (mode === 'booth') {
+      const tdBooth = document.createElement('td');
+      tdBooth.className = 'cell-booth-name';
+      tdBooth.textContent = entry.boothName || entry.boothCode || '-';
+      tr.appendChild(tdBooth);
+    }
+
+    const tdName = document.createElement('td');
+    tdName.className = 'cell-name';
+    tdName.textContent = entry.participantName || '-';
+    tr.appendChild(tdName);
+
+    const tdGender = document.createElement('td');
+    tdGender.className = 'col-center';
+    tdGender.appendChild(createGenderBadge(entry.gender));
+    tr.appendChild(tdGender);
+
+    const tdBirth = document.createElement('td');
+    tdBirth.className = 'cell-birth';
+    tdBirth.textContent = entry.birthDate || '-';
+    tr.appendChild(tdBirth);
+
+    const tdYouth = document.createElement('td');
+    tdYouth.appendChild(createYouthStatusBadge(entry.youthStatus));
+    tr.appendChild(tdYouth);
+
+    const tdCat = document.createElement('td');
+    tdCat.appendChild(createCategoryBadge(entry.youthCategory));
+    tr.appendChild(tdCat);
+
+    const tdOrg = document.createElement('td');
+    tdOrg.className = entry.organizationName ? 'cell-org' : 'cell-muted';
+    tdOrg.textContent = entry.organizationName || '-';
+    tr.appendChild(tdOrg);
+
+    const tdPrivacy = document.createElement('td');
+    tdPrivacy.className = 'col-center';
+    tdPrivacy.appendChild(createConsentBadge(entry.privacyConsent));
+    tr.appendChild(tdPrivacy);
+
+    if (mode === 'booth') {
+      const tdMaterial = document.createElement('td');
+      tdMaterial.className = 'col-center';
+      tdMaterial.appendChild(createConsentBadge(entry.materialConsent));
+      tr.appendChild(tdMaterial);
+    }
+
+    return tr;
+  }
+
+  function createPdfPageSkeleton({ mode, title, subtitle, countLabel, generatedAt, isFirstPage }) {
+    const page = document.createElement('div');
+    page.className = 'pdf-export-page';
+
+    const header = document.createElement('div');
+    header.className = isFirstPage
+      ? 'pdf-export-header'
+      : 'pdf-export-header pdf-export-header--compact';
+
+    const headerLeft = document.createElement('div');
+    headerLeft.className = 'pdf-export-header-left';
+
+    if (isFirstPage) {
+      const kicker = document.createElement('p');
+      kicker.className = 'pdf-export-kicker';
+      kicker.textContent = `광주시 청년지원센터 · ${EVENT_TITLE}`;
+      headerLeft.appendChild(kicker);
+    }
+
+    const titleEl = document.createElement('h1');
+    titleEl.className = 'pdf-export-title';
+    titleEl.textContent = title;
+    headerLeft.appendChild(titleEl);
+
+    if (isFirstPage && subtitle) {
+      const subEl = document.createElement('p');
+      subEl.className = 'pdf-export-subtitle';
+      subEl.textContent = subtitle;
+      headerLeft.appendChild(subEl);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'pdf-export-meta';
+    if (isFirstPage) {
+      const countPill = document.createElement('span');
+      countPill.className = 'pdf-export-count-pill';
+      countPill.textContent = countLabel;
+      meta.appendChild(countPill);
+    }
+    const timeMeta = document.createElement('span');
+    timeMeta.textContent = `출력일시: ${generatedAt}`;
+    meta.appendChild(timeMeta);
+
+    header.appendChild(headerLeft);
+    header.appendChild(meta);
+    page.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'pdf-export-body';
+
+    const tableWrap = document.createElement('div');
+    tableWrap.className = 'pdf-export-table-wrap';
+
+    const table = document.createElement('table');
+    table.className = 'pdf-export-table';
+    table.appendChild(createPdfTableHeader(mode));
+
+    const tbody = document.createElement('tbody');
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    body.appendChild(tableWrap);
+    page.appendChild(body);
+
+    const footer = document.createElement('div');
+    footer.className = 'pdf-export-footer';
+    const footerLeft = document.createElement('span');
+    footerLeft.textContent = `광주시 청년지원센터 · ${EVENT_TITLE}`;
+    const footerPageNum = document.createElement('span');
+    footerPageNum.className = 'pdf-export-page-num';
+    footer.appendChild(footerLeft);
+    footer.appendChild(footerPageNum);
+    page.appendChild(footer);
+
+    return { page, body, tableWrap, tbody, footerPageNum };
+  }
+
+  function buildPaginatedPdfStage({ mode, entries, title, subtitle, countLabel, generatedAt }) {
+    const stage = document.createElement('div');
+    stage.className = 'pdf-export-stage';
+    document.body.appendChild(stage);
+
+    const sortedAsc = sortEntriesOldestFirst(entries);
+    const pages = [];
+
+    const appendNewPage = (isFirstPage) => {
+      const bundle = createPdfPageSkeleton({
+        mode,
+        title,
+        subtitle,
+        countLabel,
+        generatedAt,
+        isFirstPage,
+      });
+      stage.appendChild(bundle.page);
+      pages.push(bundle);
+      return bundle;
+    };
+
+    let current = appendNewPage(true);
+
+    sortedAsc.forEach((entry, idx) => {
+      const row = createPdfTableRow(mode, entry, idx + 1);
+      current.tbody.appendChild(row);
+
+      const maxBodyHeight = current.body.clientHeight;
+      if (current.tableWrap.offsetHeight > maxBodyHeight && current.tbody.children.length > 1) {
+        current.tbody.removeChild(row);
+        current = appendNewPage(false);
+        current.tbody.appendChild(row);
+      }
+    });
+
+    const totalPages = pages.length;
+    pages.forEach((bundle, idx) => {
+      bundle.footerPageNum.textContent = `${idx + 1} / ${totalPages} 페이지`;
+    });
+
+    return { stage, pageElements: pages.map((p) => p.page) };
+  }
+
+  function fallbackPrintPdfPages(pageElements, docTitle) {
+    const printWin = window.open('', '_blank', 'width=1180,height=820');
+    if (!printWin) return false;
+
+    const pagesHtml = pageElements.map((el) => el.outerHTML).join('');
+    const styleHref = new URL('./style.css', window.location.href).href;
+
+    printWin.document.open();
+    printWin.document.write(`<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeXmlText(docTitle)}</title>
+  <link rel="stylesheet" href="${styleHref}" />
+  <style>
+    @page { size: A4 landscape; margin: 0; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .pdf-export-page {
+      width: 297mm;
+      height: 210mm;
+      page-break-after: always;
+      break-after: page;
+    }
+    .pdf-export-page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+  </style>
+</head>
+<body>${pagesHtml}</body>
+</html>`);
+    printWin.document.close();
+    printWin.focus();
+    setTimeout(() => {
+      printWin.print();
+    }, 350);
+    return true;
+  }
+
+  async function exportTableToPdf({
+    mode,
+    entries,
+    title,
+    subtitle,
+    countLabel,
+    fileName,
+    triggerBtn,
+    successMessage,
+  }) {
+    const labelSpan = triggerBtn ? triggerBtn.querySelector('span') : null;
+    const originalLabel = labelSpan ? labelSpan.textContent : '';
+
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      if (labelSpan) labelSpan.textContent = 'PDF 생성 중...';
+    }
+
+    let stage = null;
+    try {
+      const generatedAt = formatKstDateTimeNow().slice(0, 16);
+      const built = buildPaginatedPdfStage({
+        mode,
+        entries,
+        title,
+        subtitle,
+        countLabel,
+        generatedAt,
+      });
+      stage = built.stage;
+      const pageElements = built.pageElements;
+
+      try {
+        await ensurePdfLibrariesLoaded();
+      } catch (cdnErr) {
+        const openedPrint = fallbackPrintPdfPages(pageElements, title);
+        if (openedPrint) {
+          showDashboardFeedback(
+            'PDF 변환 라이브러리 연결이 원활하지 않아 인쇄(PDF 저장) 창을 열었습니다. 대상 프린터를 [PDF로 저장]으로 선택해 주세요.',
+            'info'
+          );
+          return;
+        }
+        throw cdnErr;
+      }
+
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({
+        orientation: 'landscape',
+        unit: 'mm',
+        format: 'a4',
+        compress: true,
+      });
+
+      for (let i = 0; i < pageElements.length; i++) {
+        if (i > 0) pdf.addPage('a4', 'landscape');
+        const canvas = await window.html2canvas(pageElements[i], {
+          scale: 2,
+          backgroundColor: '#ffffff',
+          useCORS: true,
+          logging: false,
+          scrollX: 0,
+          scrollY: 0,
+          width: 1122,
+          height: 794,
+          windowWidth: 1122,
+          windowHeight: 794,
+          onclone: (clonedDoc) => {
+            const clonedStage = clonedDoc.querySelector('.pdf-export-stage');
+            if (clonedStage) {
+              clonedStage.style.left = '0';
+              clonedStage.style.top = '0';
+            }
+          },
+        });
+        const imgData = canvas.toDataURL('image/png');
+        pdf.addImage(imgData, 'PNG', 0, 0, 297, 210, undefined, 'FAST');
+      }
+
+      pdf.save(fileName);
+      showDashboardFeedback(successMessage, 'success');
+    } catch (err) {
+      showDashboardFeedback(
+        `PDF 생성 중 오류가 발생했습니다: ${(err && err.message) || '잠시 후 다시 시도해 주세요.'}`,
+        'danger'
+      );
+    } finally {
+      if (stage && stage.parentNode) {
+        stage.parentNode.removeChild(stage);
+      }
+      if (triggerBtn) {
+        if (labelSpan) labelSpan.textContent = originalLabel || 'PDF 다운로드';
+        const remainingCount =
+          mode === 'guestbook'
+            ? getFilteredGuestbookEntries().length
+            : getFilteredBoothAttendanceEntries().length;
+        triggerBtn.disabled = remainingCount === 0;
+      }
+    }
+  }
+
+  async function downloadGuestbookPdf() {
+    const filtered = getFilteredGuestbookEntries();
+    if (filtered.length === 0) {
+      alert('다운로드할 방명록 명단이 없습니다.');
+      return;
+    }
+
+    const rawQuery = gbSearchInput.value.trim();
+    const hasSearchFilter = Boolean(rawQuery);
+    const datePart = formatKstDateTimeNow().split(' ')[0] || DEFAULT_EVENT_DATE;
+    const fileLabel = hasSearchFilter ? '방명록_검색결과' : '방명록명단';
+
+    await exportTableToPdf({
+      mode: 'guestbook',
+      entries: filtered,
+      title: '방명록(입장 등록) 명단',
+      subtitle: hasSearchFilter ? `검색 조건: "${rawQuery}"` : '',
+      countLabel: `총 ${filtered.length}명`,
+      fileName: `${fileLabel}_${datePart}.pdf`,
+      triggerBtn: gbExportPdfBtn,
+      successMessage: `[${hasSearchFilter ? '방명록 검색 결과' : '방명록 전체'}] ${filtered.length}명 PDF 파일(.pdf)을 다운로드했습니다.`,
+    });
+  }
+
+  if (gbExportPdfBtn) {
+    gbExportPdfBtn.addEventListener('click', downloadGuestbookPdf);
+  }
+
+  async function downloadBoothAttendancePdf() {
+    const filtered = getFilteredBoothAttendanceEntries();
+    if (filtered.length === 0) {
+      alert('다운로드할 출석 명단이 없습니다.');
+      return;
+    }
+
+    const rawBoothLabel = getSelectedBoothExportLabel();
+    const rawQuery = boothSearchInput.value.trim();
+    const hasSearchFilter = Boolean(rawQuery);
+    const datePart = formatKstDateTimeNow().split(' ')[0] || DEFAULT_EVENT_DATE;
+    const safeBoothLabel = rawBoothLabel.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 36);
+    const docTitle =
+      selectedBoothFilterKey === 'ALL'
+        ? '전체 부스 참가자 출석부'
+        : `[${rawBoothLabel}] 참가자 출석부`;
+
+    await exportTableToPdf({
+      mode: 'booth',
+      entries: filtered,
+      title: docTitle,
+      subtitle: hasSearchFilter ? `검색 조건: "${rawQuery}"` : '',
+      countLabel: `총 ${filtered.length}건`,
+      fileName: `부스출석명단_${safeBoothLabel}_${datePart}.pdf`,
+      triggerBtn: boothExportPdfBtn,
+      successMessage: `[${rawBoothLabel}] ${filtered.length}건 출석부 PDF 파일(.pdf)을 다운로드했습니다.`,
+    });
+  }
+
+  if (boothExportPdfBtn) {
+    boothExportPdfBtn.addEventListener('click', downloadBoothAttendancePdf);
   }
 
   function renderAllDashboardViews() {
