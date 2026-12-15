@@ -928,6 +928,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const summaryTimeKey = document.getElementById('summaryTimeKey');
   const summaryCheckedInAt = document.getElementById('summaryCheckedInAt');
   const completeFootnote = document.getElementById('completeFootnote');
+  const completeWatermarkLayer = document.getElementById('completeWatermarkLayer');
+  const liveAuthDateText = document.getElementById('liveAuthDateText');
+  const liveAuthClock = document.getElementById('liveAuthClock');
+  let liveClockTimerId = null;
 
   if (IS_TEST_MODE && testModeBadge) {
     testModeBadge.classList.remove('hidden');
@@ -943,7 +947,84 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function stopLiveClockTimer() {
+    if (liveClockTimerId !== null) {
+      clearInterval(liveClockTimerId);
+      liveClockTimerId = null;
+    }
+  }
+
+  function startLiveClockTimer() {
+    stopLiveClockTimer();
+    function tickLiveClock() {
+      const kst = getKstDateTimeParts(new Date());
+      if (liveAuthDateText) liveAuthDateText.textContent = `${kst.date} (KST)`;
+      if (liveAuthClock) liveAuthClock.textContent = kst.time;
+    }
+    tickLiveClock();
+    liveClockTimerId = setInterval(tickLiveClock, 1000);
+  }
+
+  function applyCompleteWatermark(info, isGuestbook) {
+    const rawCheckedAt = String(info.checkedInAt || '').trim();
+    const fallbackKst = getKstDateTimeParts(new Date());
+    const parts = rawCheckedAt.split(/\s+/);
+    const datePart = parts[0] && /^\d{4}-\d{2}-\d{2}$/.test(parts[0]) ? parts[0] : fallbackKst.date;
+    const timePart = parts[1] && /^\d{2}:\d{2}:\d{2}$/.test(parts[1]) ? parts[1] : fallbackKst.time;
+    const namePart = String(info.participantName || '').trim() || '참가자';
+    const prefix = isGuestbook ? '방명록' : '출석시간';
+    const line1 = `${prefix} ${timePart}`;
+    const line2 = `${namePart} · ${datePart}`;
+    const wmColor = isGuestbook ? '#6d28d9' : '#047857';
+
+    if (window.CaptureGuard && typeof window.CaptureGuard.setWatermark === 'function') {
+      if (completeWatermarkLayer) {
+        window.CaptureGuard.setWatermark({
+          targetEl: completeWatermarkLayer,
+          line1,
+          line2,
+          color: wmColor,
+          opacity1: 0.21,
+          opacity2: 0.16,
+          width: 220,
+          height: 130,
+        });
+      }
+      window.CaptureGuard.setWatermark({
+        line1,
+        line2,
+        color: wmColor,
+        opacity1: 0.13,
+        opacity2: 0.1,
+        width: 240,
+        height: 150,
+      });
+    }
+  }
+
+  function clearCompleteWatermark() {
+    if (window.CaptureGuard && typeof window.CaptureGuard.clearWatermark === 'function') {
+      if (completeWatermarkLayer) window.CaptureGuard.clearWatermark(completeWatermarkLayer);
+      window.CaptureGuard.clearWatermark();
+    }
+  }
+
+  function enableCompleteCaptureGuard() {
+    if (window.CaptureGuard && typeof window.CaptureGuard.enableProtection === 'function') {
+      window.CaptureGuard.enableProtection();
+    }
+  }
+
+  function disableCompleteCaptureGuard() {
+    if (window.CaptureGuard && typeof window.CaptureGuard.disableProtection === 'function') {
+      window.CaptureGuard.disableProtection();
+    }
+  }
+
   function hideAllSections() {
+    stopLiveClockTimer();
+    clearCompleteWatermark();
+    disableCompleteCaptureGuard();
     document.body.classList.remove('modal-open');
     if (consentModal) consentModal.classList.add('hidden');
     loadingSection.classList.add('hidden');
@@ -1106,6 +1187,9 @@ document.addEventListener('DOMContentLoaded', () => {
     summaryCheckedInAt.textContent = info.checkedInAt || '-';
 
     completeSection.classList.remove('hidden');
+    startLiveClockTimer();
+    applyCompleteWatermark(info, isGuestbook);
+    enableCompleteCaptureGuard();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 

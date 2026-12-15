@@ -39,6 +39,9 @@ const YOUTH_CATEGORIES = ['거주', '재직', '재학', '활동', '기관/단체
 const ALLOWED_GENDERS = ['여', '남'];
 const ORG_CATEGORY_VALUE = '기관/단체';
 const AUTO_REFRESH_INTERVAL_MS = 60000;
+const REGISTRATION_SOURCE_MANUAL = '관리자수기';
+const DEFAULT_MANUAL_GUESTBOOK_CODE = 'gjyouth-MANUAL-GB';
+const DEFAULT_MANUAL_GUESTBOOK_NAME = '현장 수기 방명록';
 
 const NAME_BLACKLIST = [
   '홍길동',
@@ -66,6 +69,7 @@ let selectedBoothFilterKey = 'ALL';
 let autoRefreshTimerId = null;
 let isEditModalOpen = false;
 let isDashboardFetching = false;
+let lastDashboardFetchMs = 0;
 let currentEditTarget = null; // { mode: 'guestbook' | 'booth', entry: {...} }
 let feedbackHideTimerId = null;
 
@@ -287,6 +291,43 @@ function normalizeBirthDateIso(raw) {
   const maxDays = new Date(yyyy, mm, 0).getDate();
   if (dd < 1 || dd > maxDays) return '';
   return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+}
+
+/**
+ * 생년월일 유연 정규화 (yyyy-mm-dd, 8자리 YYYYMMDD, 6자리 YYMMDD -> yyyy-mm-dd)
+ */
+function normalizeFlexibleBirthDateIso(raw) {
+  const direct = normalizeBirthDateIso(raw);
+  if (direct) return direct;
+
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (/^\d{8}$/.test(digits)) {
+    const formatted8 = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+    const normalized8 = normalizeBirthDateIso(formatted8);
+    if (normalized8) return normalized8;
+  }
+
+  if (/^\d{6}$/.test(digits)) {
+    const yy = parseInt(digits.slice(0, 2), 10);
+    const mm = parseInt(digits.slice(2, 4), 10);
+    const dd = parseInt(digits.slice(4, 6), 10);
+
+    let fullYear = null;
+    if (yy >= 30 && yy <= 99) {
+      fullYear = 1900 + yy;
+    } else if (yy >= 0 && yy <= 20) {
+      fullYear = 2000 + yy;
+    }
+
+    if (fullYear !== null && mm >= 1 && mm <= 12) {
+      const maxDays = new Date(fullYear, mm, 0).getDate();
+      if (dd >= 1 && dd <= maxDays) {
+        return `${fullYear}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      }
+    }
+  }
+
+  return '';
 }
 
 function validateParticipantName(rawName) {
@@ -1270,6 +1311,7 @@ function normalizeGuestbookEntry(raw, fallbackRowIndex) {
     youthCategory: String((raw && raw.youthCategory) || '').trim(),
     organizationName: String((raw && raw.organizationName) || '').trim(),
     privacyConsent: formatConsentMark(raw && raw.privacyConsent),
+    registrationSource: String((raw && raw.registrationSource) || '').trim(),
   };
 }
 
@@ -1296,10 +1338,11 @@ function normalizeBoothAttendanceEntry(raw, fallbackRowIndex) {
     organizationName: String((raw && raw.organizationName) || '').trim(),
     privacyConsent: formatConsentMark(raw && raw.privacyConsent),
     materialConsent: formatConsentMark(raw && raw.materialConsent),
+    registrationSource: String((raw && raw.registrationSource) || '').trim(),
   };
 }
 
-async function postGasAdminAction(action, bodyFields = {}) {
+async function postGasAdminActionRaw(action, bodyFields = {}) {
   if (!GAS_WEB_APP_URL) {
     throw new Error('GAS_WEB_APP_URL이 설정되지 않았습니다.');
   }
@@ -1325,6 +1368,11 @@ async function postGasAdminAction(action, bodyFields = {}) {
     authErr.code = 'UNAUTHORIZED';
     throw authErr;
   }
+  return result;
+}
+
+async function postGasAdminAction(action, bodyFields = {}) {
+  const result = await postGasAdminActionRaw(action, bodyFields);
   if (result.status !== 'success') {
     throw new Error(result.message || '요청 처리에 실패했습니다.');
   }
@@ -1533,6 +1581,150 @@ async function deleteBoothEntryApi(payload) {
   }
 
   return postGasAdminAction('deleteBoothEntry', payload);
+}
+
+async function adminRegisterGuestbookApi(payload) {
+  if (IS_TEST_MODE) {
+    const kstNow = formatKstDateTimeNow();
+    const [attendanceDate, attendanceTime] = kstNow.split(' ');
+    const currentYear = extractYearFromIsoDate(attendanceDate);
+    const gbList = getLocalStorageArray(STORAGE_KEY_GUESTBOOK);
+
+    const isDup = gbList.some((item, idx) => {
+      const n = normalizeGuestbookEntry(item, idx + 2);
+      return (
+        n.attendanceDate === attendanceDate &&
+        n.participantName === payload.participantName &&
+        n.birthDate === payload.birthDate
+      );
+    });
+    if (isDup && !payload.allowDuplicate) {
+      return {
+        status: 'duplicate',
+        isDuplicate: true,
+        canOverride: true,
+        message: '이미 방명록 작성이 완료되었습니다. 중복 등록은 불가합니다.',
+      };
+    }
+
+    const localBooths = getLocalBooths();
+    const gbQr = localBooths.find((b) => normalizeQrType(b.qrType) === 'guestbook');
+    const boothCode = (gbQr && gbQr.code) || DEFAULT_MANUAL_GUESTBOOK_CODE;
+    const boothName = (gbQr && gbQr.boothName) || DEFAULT_MANUAL_GUESTBOOK_NAME;
+
+    const record = {
+      seqNumber: String(gbList.length + 1),
+      qrType: 'guestbook',
+      participantId: `${attendanceDate}|${payload.participantName}|${payload.birthDate}`,
+      attendanceDate,
+      attendanceTime,
+      boothCode,
+      boothName,
+      participantName: payload.participantName,
+      gender: normalizeGender(payload.gender),
+      birthDate: payload.birthDate,
+      youthStatus: calculateYouthStatus(payload.birthDate, currentYear),
+      youthCategory: payload.youthCategory,
+      organizationName: payload.youthCategory === ORG_CATEGORY_VALUE ? payload.organizationName : '',
+      privacyConsent: formatConsentMark(payload.privacyConsent),
+      registrationSource: REGISTRATION_SOURCE_MANUAL,
+    };
+
+    gbList.push(record);
+    saveLocalStorageArray(STORAGE_KEY_GUESTBOOK, gbList);
+
+    return {
+      status: 'success',
+      message: `[${payload.participantName}] 방명록 수기 등록이 완료되었습니다.`,
+      data: { entry: normalizeGuestbookEntry(record, gbList.length + 1) },
+    };
+  }
+
+  return postGasAdminActionRaw('adminRegisterGuestbook', payload);
+}
+
+async function adminRegisterBoothAttendanceApi(payload) {
+  if (IS_TEST_MODE) {
+    const kstNow = formatKstDateTimeNow();
+    const [attendanceDate, attendanceTime] = kstNow.split(' ');
+    const currentYear = extractYearFromIsoDate(attendanceDate);
+
+    const gbList = getLocalStorageArray(STORAGE_KEY_GUESTBOOK);
+    const hasGuestbook = gbList.some((item, idx) => {
+      const n = normalizeGuestbookEntry(item, idx + 2);
+      return (
+        n.attendanceDate === attendanceDate &&
+        n.participantName === payload.participantName &&
+        n.birthDate === payload.birthDate
+      );
+    });
+    if (!hasGuestbook && !payload.allowWithoutGuestbook) {
+      return {
+        status: 'guestbook_required',
+        canOverride: true,
+        message:
+          '방명록이 접수되지 않았습니다. 입구에서 방명록을 먼저 작성한 후 프로그램을 신청해 주세요. (1부 16:00~18:00 이룸홀 앞 / 2부 18:00~21:00 센터 인포데스크)',
+      };
+    }
+
+    const attList = getLocalStorageArray(STORAGE_KEY_ATTENDANCE);
+    const isDup = attList.some((item, idx) => {
+      const n = normalizeBoothAttendanceEntry(item, idx + 2);
+      const sameBooth = payload.boothCode
+        ? n.boothCode === payload.boothCode
+        : n.boothName === payload.boothName;
+      return (
+        sameBooth &&
+        n.attendanceDate === attendanceDate &&
+        n.participantName === payload.participantName &&
+        n.birthDate === payload.birthDate
+      );
+    });
+    if (isDup && !payload.allowDuplicate) {
+      return {
+        status: 'duplicate',
+        isDuplicate: true,
+        canOverride: true,
+        message: '이미 출석(신청) 처리가 완료되었습니다. 중복 참여는 불가합니다.',
+      };
+    }
+
+    const record = {
+      sheetName: payload.sheetName || `출석_${payload.boothName || '프로그램'}`,
+      seqNumber: String(attList.length + 1),
+      qrType: 'program',
+      participantId: `${attendanceDate}|${payload.participantName}|${payload.birthDate}`,
+      attendanceDate,
+      attendanceTime,
+      boothCode: payload.boothCode || '',
+      boothName: payload.boothName || '',
+      participantName: payload.participantName,
+      gender: normalizeGender(payload.gender),
+      birthDate: payload.birthDate,
+      youthStatus: calculateYouthStatus(payload.birthDate, currentYear),
+      youthCategory: payload.youthCategory,
+      organizationName: payload.youthCategory === ORG_CATEGORY_VALUE ? payload.organizationName : '',
+      privacyConsent: formatConsentMark(payload.privacyConsent),
+      materialConsent: formatConsentMark(payload.materialConsent),
+      registrationSource: REGISTRATION_SOURCE_MANUAL,
+    };
+
+    attList.push(record);
+    saveLocalStorageArray(STORAGE_KEY_ATTENDANCE, attList);
+
+    const suffixNotes = [];
+    if (!hasGuestbook && payload.allowWithoutGuestbook) suffixNotes.push('방명록 미접수 예외');
+    if (isDup && payload.allowDuplicate) suffixNotes.push('중복 예외');
+    const noteText = suffixNotes.length > 0 ? ` (${suffixNotes.join(', ')})` : '';
+
+    return {
+      status: 'success',
+      message: `[${payload.boothName}] ${payload.participantName}님 부스 출석 수기 등록이 완료되었습니다.${noteText}`,
+      data: { entry: normalizeBoothAttendanceEntry(record, attList.length + 1) },
+    };
+  }
+
+  return postGasAdminActionRaw('adminRegisterBoothAttendance', payload);
 }
 
 function seedTestSampleData() {
@@ -1852,9 +2044,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const gbEmptyState = document.getElementById('gbEmptyState');
   const gbEmptyStateText = document.getElementById('gbEmptyStateText');
   const gbEmptyResetBtn = document.getElementById('gbEmptyResetBtn');
+  const openManualGuestbookModalBtn = document.getElementById('openManualGuestbookModalBtn');
 
   // 탭 3: 부스별 신청 현황 요소
   const boothTotalSummaryBadge = document.getElementById('boothTotalSummaryBadge');
+  const openManualBoothModalBtn = document.getElementById('openManualBoothModalBtn');
   const boothSummaryCards = document.getElementById('boothSummaryCards');
   const boothTableTitle = document.getElementById('boothTableTitle');
   const boothFilteredCount = document.getElementById('boothFilteredCount');
@@ -1892,6 +2086,46 @@ document.addEventListener('DOMContentLoaded', () => {
   const deleteEntryBtn = document.getElementById('deleteEntryBtn');
   const cancelEditModalBtn = document.getElementById('cancelEditModalBtn');
   const saveEditModalBtn = document.getElementById('saveEditModalBtn');
+
+  // 방명록 수기 등록 모달 요소 (탭 2)
+  const manualGuestbookModal = document.getElementById('manualGuestbookModal');
+  const closeManualGbModalBtn = document.getElementById('closeManualGbModalBtn');
+  const cancelManualGbBtn = document.getElementById('cancelManualGbBtn');
+  const submitManualGbBtn = document.getElementById('submitManualGbBtn');
+  const manualGuestbookForm = document.getElementById('manualGuestbookForm');
+  const manualGbName = document.getElementById('manualGbName');
+  const manualGbBirthDate = document.getElementById('manualGbBirthDate');
+  const manualGbBirthPreview = document.getElementById('manualGbBirthPreview');
+  const manualGbYouthStatusPreview = document.getElementById('manualGbYouthStatusPreview');
+  const manualGbOrganizationWrap = document.getElementById('manualGbOrganizationWrap');
+  const manualGbOrganizationName = document.getElementById('manualGbOrganizationName');
+  const manualGbPrivacyConsent = document.getElementById('manualGbPrivacyConsent');
+  const manualGbAlert = document.getElementById('manualGbAlert');
+
+  // 부스 출석 수기 등록 모달 요소 (탭 3)
+  const manualBoothModal = document.getElementById('manualBoothModal');
+  const closeManualBoothModalBtn = document.getElementById('closeManualBoothModalBtn');
+  const cancelManualBoothBtn = document.getElementById('cancelManualBoothBtn');
+  const submitManualBoothBtn = document.getElementById('submitManualBoothBtn');
+  const manualBoothForm = document.getElementById('manualBoothForm');
+  const manualBoothSelect = document.getElementById('manualBoothSelect');
+  const manualBoothAutocompleteWrap = document.getElementById('manualBoothAutocompleteWrap');
+  const manualBoothGuestSearch = document.getElementById('manualBoothGuestSearch');
+  const manualBoothGuestClearBtn = document.getElementById('manualBoothGuestClearBtn');
+  const manualBoothGuestSuggestions = document.getElementById('manualBoothGuestSuggestions');
+  const manualBoothSelectedChip = document.getElementById('manualBoothSelectedChip');
+  const manualBoothSelectedChipText = document.getElementById('manualBoothSelectedChipText');
+  const manualBoothClearSelectedBtn = document.getElementById('manualBoothClearSelectedBtn');
+  const manualBoothCheckPreview = document.getElementById('manualBoothCheckPreview');
+  const manualBoothName = document.getElementById('manualBoothName');
+  const manualBoothBirthDate = document.getElementById('manualBoothBirthDate');
+  const manualBoothBirthPreview = document.getElementById('manualBoothBirthPreview');
+  const manualBoothYouthStatusPreview = document.getElementById('manualBoothYouthStatusPreview');
+  const manualBoothOrganizationWrap = document.getElementById('manualBoothOrganizationWrap');
+  const manualBoothOrganizationName = document.getElementById('manualBoothOrganizationName');
+  const manualBoothPrivacyConsent = document.getElementById('manualBoothPrivacyConsent');
+  const manualBoothMaterialConsent = document.getElementById('manualBoothMaterialConsent');
+  const manualBoothAlert = document.getElementById('manualBoothAlert');
 
   // 초기 기본값 세팅
   inputEventDate.value = DEFAULT_EVENT_DATE;
@@ -2038,8 +2272,17 @@ document.addEventListener('DOMContentLoaded', () => {
   cancelEditBtn.addEventListener('click', resetFormToCreateMode);
   cancelEditBottomBtn.addEventListener('click', resetFormToCreateMode);
 
+  // 실운영 모드: 관리자 비밀번호 입력 중 백그라운드로 GAS 콜드스타트 워밍업
+  if (!IS_TEST_MODE && GAS_WEB_APP_URL) {
+    try {
+      const pingUrl = new URL(GAS_WEB_APP_URL);
+      pingUrl.searchParams.set('action', 'ping');
+      fetch(pingUrl.toString(), { method: 'GET', redirect: 'follow' }).catch(() => {});
+    } catch (err) {}
+  }
+
   // --------------------------------------------------------------------------
-  // 관리자 비밀번호 인증
+  // 관리자 비밀번호 인증 (실운영 시 1회 요청으로 인증 + 부스·방명록·출석부 통합 로드)
   // --------------------------------------------------------------------------
   authForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2061,24 +2304,55 @@ document.addEventListener('DOMContentLoaded', () => {
     authSubmitBtn.textContent = '확인 중...';
 
     try {
-      const result = await verifyAdminPassword(entered);
-      if (result.ok) {
+      if (IS_TEST_MODE) {
+        const result = await verifyAdminPassword(entered);
+        if (!result.ok) {
+          authError.textContent = result.message || '비밀번호가 일치하지 않습니다.';
+          authError.classList.add('visible');
+          adminPasswordInput.classList.add('is-invalid');
+          adminPasswordInput.value = '';
+          adminPasswordInput.focus();
+          return;
+        }
         adminSessionPassword = entered;
         adminPasswordInput.value = '';
         authSection.classList.add('hidden');
         adminDashboard.classList.remove('hidden');
         loadBoothList();
         loadDashboardData({ silent: true });
-      } else {
-        authError.textContent = result.message || '비밀번호가 일치하지 않습니다.';
+        return;
+      }
+
+      // 실운영 모드: getDashboardData 1회 호출로 PIN 검증 + 전체 초기 데이터를 동시에 수신 (3회 -> 1회 단축)
+      adminSessionPassword = entered;
+      const data = await fetchDashboardData();
+      cachedGuestbookEntries = data.guestbook || [];
+      cachedBoothAttendanceEntries = data.boothAttendance || [];
+      cachedBooths = Array.isArray(data.booths) ? data.booths : [];
+      lastDashboardFetchMs = Date.now();
+
+      adminPasswordInput.value = '';
+      authSection.classList.add('hidden');
+      adminDashboard.classList.remove('hidden');
+
+      renderBoothList(cachedBooths);
+      if (!editingBoothCode && !inputBoothCodeSuffix.value.trim()) {
+        inputBoothCodeSuffix.value = generateBoothCodeSuffix(cachedBooths.map((b) => b.code));
+      }
+      renderAllDashboardViews();
+      updateLastUpdatedDisplay(data.serverTimeKst);
+    } catch (err) {
+      adminSessionPassword = '';
+      if (err && err.code === 'UNAUTHORIZED') {
+        authError.textContent = err.message || '비밀번호가 일치하지 않습니다.';
         authError.classList.add('visible');
         adminPasswordInput.classList.add('is-invalid');
         adminPasswordInput.value = '';
         adminPasswordInput.focus();
+      } else {
+        authError.textContent = err.message || '인증 확인 중 오류가 발생했습니다.';
+        authError.classList.add('visible');
       }
-    } catch (err) {
-      authError.textContent = err.message || '인증 확인 중 오류가 발생했습니다.';
-      authError.classList.add('visible');
     } finally {
       authSubmitBtn.disabled = false;
       authSubmitBtn.textContent = '확인';
@@ -2515,7 +2789,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!autoRefreshIndicator || !autoRefreshText) return;
     if (isEditModalOpen) {
       autoRefreshIndicator.classList.add('is-paused');
-      autoRefreshText.textContent = '수정 중 자동 갱신 일시중지';
+      autoRefreshText.textContent = '입력·수정 중 자동 갱신 일시중지';
     } else {
       autoRefreshIndicator.classList.remove('is-paused');
       autoRefreshText.textContent = '1분 자동 갱신 중';
@@ -2571,7 +2845,11 @@ document.addEventListener('DOMContentLoaded', () => {
     dashboardControlBar.classList.toggle('hidden', !isStatusTab);
 
     if (isStatusTab) {
-      loadDashboardData({ silent: cachedGuestbookEntries.length > 0 || cachedBoothAttendanceEntries.length > 0 });
+      // 최근 20초 이내 로드된 최신 데이터가 있으면 탭 전환 시 중복 서버 호출 생략 (즉시 전환)
+      const isFresh = lastDashboardFetchMs > 0 && Date.now() - lastDashboardFetchMs < 20000;
+      if (!isFresh) {
+        loadDashboardData({ silent: cachedGuestbookEntries.length > 0 || cachedBoothAttendanceEntries.length > 0 });
+      }
       startAutoRefreshTimer();
     } else {
       stopAutoRefreshTimer();
@@ -2689,6 +2967,15 @@ document.addEventListener('DOMContentLoaded', () => {
     return span;
   }
 
+  function createManualSourceBadge(registrationSource) {
+    if (String(registrationSource || '').trim() !== REGISTRATION_SOURCE_MANUAL) return null;
+    const span = document.createElement('span');
+    span.className = 'badge--manual';
+    span.title = '관리자 수기 등록';
+    span.textContent = '수기';
+    return span;
+  }
+
   function updateQuickSearchControls(
     { searchBox, kbdHint, resultBadge, clearBtn },
     rawQuery,
@@ -2760,6 +3047,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const tdName = document.createElement('td');
       tdName.className = 'cell-name';
       appendHighlightedText(tdName, entry.participantName, tokens);
+      const gbManualBadge = createManualSourceBadge(entry.registrationSource);
+      if (gbManualBadge) tdName.appendChild(gbManualBadge);
 
       const tdGender = document.createElement('td');
       tdGender.className = 'col-center';
@@ -3032,6 +3321,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const tdName = document.createElement('td');
       tdName.className = 'cell-name';
       appendHighlightedText(tdName, entry.participantName, tokens);
+      const boothManualBadge = createManualSourceBadge(entry.registrationSource);
+      if (boothManualBadge) tdName.appendChild(boothManualBadge);
 
       const tdGender = document.createElement('td');
       tdGender.className = 'col-center';
@@ -3167,9 +3458,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await fetchDashboardData();
       cachedGuestbookEntries = data.guestbook || [];
       cachedBoothAttendanceEntries = data.boothAttendance || [];
-      if (Array.isArray(data.booths) && data.booths.length > 0) {
+      if (Array.isArray(data.booths)) {
         cachedBooths = data.booths;
       }
+      lastDashboardFetchMs = Date.now();
 
       renderAllDashboardViews();
       updateLastUpdatedDisplay(data.serverTimeKst);
@@ -3211,13 +3503,18 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 방명록 검색 이벤트
+  // 방명록 검색 이벤트 (80ms 디바운스 적용)
+  let gbSearchDebounceId = null;
   function resetGuestbookFilters() {
+    if (gbSearchDebounceId) clearTimeout(gbSearchDebounceId);
     gbSearchInput.value = '';
     renderGuestbookTable();
   }
 
-  gbSearchInput.addEventListener('input', renderGuestbookTable);
+  gbSearchInput.addEventListener('input', () => {
+    if (gbSearchDebounceId) clearTimeout(gbSearchDebounceId);
+    gbSearchDebounceId = setTimeout(renderGuestbookTable, 80);
+  });
   gbSearchClearBtn.addEventListener('click', () => {
     resetGuestbookFilters();
     gbSearchInput.focus();
@@ -3227,8 +3524,10 @@ document.addEventListener('DOMContentLoaded', () => {
     gbSearchInput.focus();
   });
 
-  // 부스별 명단 검색 이벤트
+  // 부스별 명단 검색 이벤트 (80ms 디바운스 적용)
+  let boothSearchDebounceId = null;
   function resetBoothFilters(onlySearch = false) {
+    if (boothSearchDebounceId) clearTimeout(boothSearchDebounceId);
     boothSearchInput.value = '';
     if (!onlySearch) {
       selectedBoothFilterKey = 'ALL';
@@ -3237,7 +3536,10 @@ document.addEventListener('DOMContentLoaded', () => {
     renderBoothAttendanceTable();
   }
 
-  boothSearchInput.addEventListener('input', renderBoothAttendanceTable);
+  boothSearchInput.addEventListener('input', () => {
+    if (boothSearchDebounceId) clearTimeout(boothSearchDebounceId);
+    boothSearchDebounceId = setTimeout(renderBoothAttendanceTable, 80);
+  });
   boothSearchClearBtn.addEventListener('click', () => {
     resetBoothFilters(true);
     boothSearchInput.focus();
@@ -3396,9 +3698,19 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('keydown', (e) => {
     const editModalOpen = !participantEditModal.classList.contains('hidden');
     const qrModalOpen = !qrPreviewModal.classList.contains('hidden');
+    const manualGbOpen = manualGuestbookModal && !manualGuestbookModal.classList.contains('hidden');
+    const manualBoothOpen = manualBoothModal && !manualBoothModal.classList.contains('hidden');
 
     if (e.key === 'Escape') {
-      if (editModalOpen) {
+      if (manualBoothOpen) {
+        if (manualBoothGuestSuggestions && !manualBoothGuestSuggestions.classList.contains('hidden')) {
+          manualBoothGuestSuggestions.classList.add('hidden');
+        } else {
+          closeManualBoothModal();
+        }
+      } else if (manualGbOpen) {
+        closeManualGuestbookModal();
+      } else if (editModalOpen) {
         closeParticipantEditModal();
       } else if (qrModalOpen) {
         closeQrModal();
@@ -3411,7 +3723,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 인증 통과 후 현황 탭 활성화 + 모달 닫힘 상태에서 단축키(/ 또는 Ctrl+K / Cmd+K) 지원
-    if (adminDashboard.classList.contains('hidden') || editModalOpen || qrModalOpen) return;
+    if (
+      adminDashboard.classList.contains('hidden') ||
+      editModalOpen ||
+      qrModalOpen ||
+      manualGbOpen ||
+      manualBoothOpen
+    ) {
+      return;
+    }
 
     const targetSearchInput = getActiveTabSearchInput();
     if (!targetSearchInput) return;
@@ -3567,4 +3887,804 @@ document.addEventListener('DOMContentLoaded', () => {
       deleteEntryBtn.textContent = '기록 삭제';
     }
   });
+
+  // ==========================================================================
+  // 탭 2: 방명록 수기 등록 모달
+  // ==========================================================================
+
+  function showManualGbAlert(message) {
+    if (!manualGbAlert) return;
+    manualGbAlert.textContent = message;
+    manualGbAlert.classList.remove('hidden');
+  }
+
+  function hideManualGbAlert() {
+    if (!manualGbAlert) return;
+    manualGbAlert.textContent = '';
+    manualGbAlert.classList.add('hidden');
+  }
+
+  function getSelectedManualGbGender() {
+    const checked = document.querySelector('input[name="manualGbGender"]:checked');
+    return checked ? normalizeGender(checked.value) : '';
+  }
+
+  function getSelectedManualGbCategory() {
+    const checked = document.querySelector('input[name="manualGbYouthCategory"]:checked');
+    return checked ? checked.value : '';
+  }
+
+  function syncManualGbOrgVisibility(categoryVal) {
+    if (!manualGbOrganizationWrap) return;
+    if (categoryVal === ORG_CATEGORY_VALUE) {
+      manualGbOrganizationWrap.classList.remove('hidden');
+    } else {
+      manualGbOrganizationWrap.classList.add('hidden');
+      if (manualGbOrganizationName) manualGbOrganizationName.value = '';
+    }
+  }
+
+  function updateManualGbBirthAndYouthPreview() {
+    if (!manualGbBirthDate || !manualGbYouthStatusPreview) return;
+    const birthIso = normalizeFlexibleBirthDateIso(manualGbBirthDate.value);
+    const refYear = extractYearFromIsoDate(formatKstDateTimeNow().split(' ')[0]);
+
+    if (!birthIso) {
+      if (manualGbBirthPreview) {
+        manualGbBirthPreview.textContent = '생년월일 기준 자동 판별 청년여부';
+      }
+      manualGbYouthStatusPreview.className = 'badge badge--non-youth';
+      manualGbYouthStatusPreview.textContent = '생년월일 입력 필요';
+      return;
+    }
+
+    const status = calculateYouthStatus(birthIso, refYear);
+    if (manualGbBirthPreview) {
+      manualGbBirthPreview.textContent = `정규화 생년월일: ${birthIso}`;
+    }
+    manualGbYouthStatusPreview.className =
+      status === '청년' ? 'badge badge--youth' : 'badge badge--non-youth';
+    manualGbYouthStatusPreview.textContent = `${status} (${refYear}년 기준)`;
+  }
+
+  function openManualGuestbookModal() {
+    if (!manualGuestbookModal || !manualGuestbookForm) return;
+    pauseAutoRefreshForModal();
+    manualGuestbookForm.reset();
+    hideManualGbAlert();
+    syncManualGbOrgVisibility('');
+    updateManualGbBirthAndYouthPreview();
+    manualGuestbookModal.classList.remove('hidden');
+    if (manualGbName) manualGbName.focus();
+  }
+
+  function closeManualGuestbookModal() {
+    if (!manualGuestbookModal) return;
+    manualGuestbookModal.classList.add('hidden');
+    hideManualGbAlert();
+    resumeAutoRefreshAfterModal();
+  }
+
+  if (openManualGuestbookModalBtn) {
+    openManualGuestbookModalBtn.addEventListener('click', openManualGuestbookModal);
+  }
+  if (closeManualGbModalBtn) {
+    closeManualGbModalBtn.addEventListener('click', closeManualGuestbookModal);
+  }
+  if (cancelManualGbBtn) {
+    cancelManualGbBtn.addEventListener('click', closeManualGuestbookModal);
+  }
+  if (manualGuestbookModal) {
+    manualGuestbookModal.addEventListener('click', (e) => {
+      if (e.target === manualGuestbookModal) closeManualGuestbookModal();
+    });
+  }
+
+  document.querySelectorAll('input[name="manualGbGender"]').forEach((radio) => {
+    radio.addEventListener('change', hideManualGbAlert);
+  });
+  document.querySelectorAll('input[name="manualGbYouthCategory"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      syncManualGbOrgVisibility(radio.value);
+      hideManualGbAlert();
+    });
+  });
+
+  if (manualGbBirthDate) {
+    manualGbBirthDate.addEventListener('input', () => {
+      updateManualGbBirthAndYouthPreview();
+      hideManualGbAlert();
+    });
+    manualGbBirthDate.addEventListener('blur', () => {
+      const normalized = normalizeFlexibleBirthDateIso(manualGbBirthDate.value);
+      if (normalized) {
+        manualGbBirthDate.value = normalized;
+        updateManualGbBirthAndYouthPreview();
+      }
+    });
+  }
+  if (manualGbName) manualGbName.addEventListener('input', hideManualGbAlert);
+  if (manualGbOrganizationName) manualGbOrganizationName.addEventListener('input', hideManualGbAlert);
+  if (manualGbPrivacyConsent) manualGbPrivacyConsent.addEventListener('change', hideManualGbAlert);
+
+  if (manualGuestbookForm) {
+    manualGuestbookForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideManualGbAlert();
+
+      const nameCheck = validateParticipantName(manualGbName.value);
+      if (!nameCheck.valid) {
+        showManualGbAlert(nameCheck.message);
+        manualGbName.focus();
+        return;
+      }
+
+      const birthDate = normalizeFlexibleBirthDateIso(manualGbBirthDate.value);
+      if (!birthDate) {
+        showManualGbAlert('올바른 생년월일(6자리 YYMMDD 또는 yyyy-mm-dd)을 입력해주세요.');
+        manualGbBirthDate.focus();
+        return;
+      }
+      manualGbBirthDate.value = birthDate;
+
+      const gender = getSelectedManualGbGender();
+      if (!ALLOWED_GENDERS.includes(gender)) {
+        showManualGbAlert('성별(여/남)을 선택해주세요.');
+        return;
+      }
+
+      const youthCategory = getSelectedManualGbCategory();
+      if (!YOUTH_CATEGORIES.includes(youthCategory)) {
+        showManualGbAlert('광주시 청년 구분을 선택해주세요.');
+        return;
+      }
+
+      const organizationName =
+        youthCategory === ORG_CATEGORY_VALUE ? manualGbOrganizationName.value.trim() : '';
+      if (youthCategory === ORG_CATEGORY_VALUE && !organizationName) {
+        showManualGbAlert('소속 기관 또는 단체명을 입력해주세요.');
+        manualGbOrganizationName.focus();
+        return;
+      }
+
+      if (!manualGbPrivacyConsent.checked) {
+        showManualGbAlert('참가자의 개인정보 수집·이용 동의를 확인해 체크해주세요.');
+        manualGbPrivacyConsent.focus();
+        return;
+      }
+
+      const reqPayload = {
+        participantName: nameCheck.cleanedName,
+        gender,
+        birthDate,
+        youthCategory,
+        organizationName,
+        privacyConsent: 'O',
+        allowDuplicate: false,
+      };
+
+      submitManualGbBtn.disabled = true;
+      const prevBtnText = submitManualGbBtn.textContent;
+      submitManualGbBtn.textContent = '등록 중...';
+
+      try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const result = await adminRegisterGuestbookApi(reqPayload);
+
+          if (result.status === 'duplicate') {
+            const ok = window.confirm(
+              `이미 당일 방명록에 동일한 참가자(${nameCheck.cleanedName} / ${birthDate}) 기록이 존재합니다.\n\n동명이인 등 현장 스태프 예외 판단으로 중복 등록하시겠습니까?`
+            );
+            if (!ok) {
+              showManualGbAlert(result.message || '이미 방명록에 등록된 참가자입니다.');
+              return;
+            }
+            reqPayload.allowDuplicate = true;
+            continue;
+          }
+
+          if (result.status === 'success') {
+            closeManualGuestbookModal();
+            await loadDashboardData({ silent: true });
+            showDashboardFeedback(
+              result.message || `[${nameCheck.cleanedName}] 방명록 수기 등록이 완료되었습니다.`,
+              'success'
+            );
+            return;
+          }
+
+          showManualGbAlert(result.message || '방명록 수기 등록에 실패했습니다.');
+          return;
+        }
+      } catch (err) {
+        if (handleUnauthorizedError(err)) {
+          closeManualGuestbookModal();
+          return;
+        }
+        showManualGbAlert(err.message || '방명록 수기 등록 중 오류가 발생했습니다.');
+      } finally {
+        submitManualGbBtn.disabled = false;
+        submitManualGbBtn.textContent = prevBtnText;
+      }
+    });
+  }
+
+  // ==========================================================================
+  // 탭 3: 부스 출석 수기 등록 모달 (방명록 자동완성 + 예외 확인 confirm)
+  // ==========================================================================
+
+  function showManualBoothAlert(message) {
+    if (!manualBoothAlert) return;
+    manualBoothAlert.textContent = message;
+    manualBoothAlert.classList.remove('hidden');
+  }
+
+  function hideManualBoothAlert() {
+    if (!manualBoothAlert) return;
+    manualBoothAlert.textContent = '';
+    manualBoothAlert.classList.add('hidden');
+  }
+
+  function getSelectedManualBoothGender() {
+    const checked = document.querySelector('input[name="manualBoothGender"]:checked');
+    return checked ? normalizeGender(checked.value) : '';
+  }
+
+  function getSelectedManualBoothCategory() {
+    const checked = document.querySelector('input[name="manualBoothYouthCategory"]:checked');
+    return checked ? checked.value : '';
+  }
+
+  function syncManualBoothOrgVisibility(categoryVal) {
+    if (!manualBoothOrganizationWrap) return;
+    if (categoryVal === ORG_CATEGORY_VALUE) {
+      manualBoothOrganizationWrap.classList.remove('hidden');
+    } else {
+      manualBoothOrganizationWrap.classList.add('hidden');
+      if (manualBoothOrganizationName) manualBoothOrganizationName.value = '';
+    }
+  }
+
+  function getSelectedManualBoothOptionMeta() {
+    if (!manualBoothSelect) return null;
+    const opt = manualBoothSelect.options[manualBoothSelect.selectedIndex];
+    if (!opt || !opt.value) return null;
+    return {
+      key: opt.value,
+      boothCode: opt.dataset.boothCode || '',
+      boothName: opt.dataset.boothName || opt.textContent || '',
+      sheetName: opt.dataset.sheetName || '',
+    };
+  }
+
+  function populateManualBoothSelect() {
+    if (!manualBoothSelect) return;
+    const items = buildBoothSummaryItems();
+    const sheetMap = new Map();
+    cachedBoothAttendanceEntries.forEach((e) => {
+      const key = getBoothGroupKey(e.boothCode, e.boothName);
+      if (!sheetMap.has(key) && e.sheetName) {
+        sheetMap.set(key, e.sheetName);
+      }
+    });
+
+    manualBoothSelect.innerHTML = '';
+
+    if (items.length === 0) {
+      const emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.textContent = '등록된 프로그램 부스가 없습니다 (탭 1에서 먼저 생성해주세요)';
+      manualBoothSelect.appendChild(emptyOpt);
+      manualBoothSelect.disabled = true;
+      return;
+    }
+
+    manualBoothSelect.disabled = false;
+
+    const placeholderOpt = document.createElement('option');
+    placeholderOpt.value = '';
+    placeholderOpt.textContent = '-- 부스를 선택하세요 --';
+    manualBoothSelect.appendChild(placeholderOpt);
+
+    items.forEach((item) => {
+      const opt = document.createElement('option');
+      opt.value = item.key;
+      opt.dataset.boothCode = item.boothCode || '';
+      opt.dataset.boothName = item.boothName || '';
+      opt.dataset.sheetName = sheetMap.get(item.key) || '';
+      const timePart = item.programTime ? ` (${item.programTime})` : '';
+      opt.textContent = `${item.boothName}${timePart}`;
+      manualBoothSelect.appendChild(opt);
+    });
+
+    // 현재 특정 부스 필터가 선택된 상태라면 해당 부스를 기본값으로 자동 선택
+    if (selectedBoothFilterKey !== 'ALL' && items.some((i) => i.key === selectedBoothFilterKey)) {
+      manualBoothSelect.value = selectedBoothFilterKey;
+    } else if (items.length === 1) {
+      manualBoothSelect.value = items[0].key;
+    } else {
+      manualBoothSelect.value = '';
+    }
+  }
+
+  function updateManualBoothBirthAndYouthPreview() {
+    if (!manualBoothBirthDate || !manualBoothYouthStatusPreview) return;
+    const birthIso = normalizeFlexibleBirthDateIso(manualBoothBirthDate.value);
+    const refYear = extractYearFromIsoDate(formatKstDateTimeNow().split(' ')[0]);
+
+    if (!birthIso) {
+      if (manualBoothBirthPreview) {
+        manualBoothBirthPreview.textContent = '생년월일 기준 자동 판별 청년여부';
+      }
+      manualBoothYouthStatusPreview.className = 'badge badge--non-youth';
+      manualBoothYouthStatusPreview.textContent = '생년월일 입력 필요';
+      return;
+    }
+
+    const status = calculateYouthStatus(birthIso, refYear);
+    if (manualBoothBirthPreview) {
+      manualBoothBirthPreview.textContent = `정규화 생년월일: ${birthIso}`;
+    }
+    manualBoothYouthStatusPreview.className =
+      status === '청년' ? 'badge badge--youth' : 'badge badge--non-youth';
+    manualBoothYouthStatusPreview.textContent = `${status} (${refYear}년 기준)`;
+  }
+
+  function updateManualBoothCheckPreview() {
+    if (!manualBoothCheckPreview) return;
+    const cleanedName = String((manualBoothName && manualBoothName.value) || '').replace(/\s+/g, '');
+    const birthIso = normalizeFlexibleBirthDateIso(manualBoothBirthDate && manualBoothBirthDate.value);
+
+    if (!cleanedName || !birthIso) {
+      manualBoothCheckPreview.innerHTML = '';
+      manualBoothCheckPreview.classList.add('hidden');
+      return;
+    }
+
+    const todayKst = formatKstDateTimeNow().split(' ')[0];
+    const hasGuestbookToday = cachedGuestbookEntries.some(
+      (g) =>
+        g.attendanceDate === todayKst &&
+        g.participantName === cleanedName &&
+        g.birthDate === birthIso
+    );
+    const hasGuestbookAnyDate =
+      hasGuestbookToday ||
+      cachedGuestbookEntries.some(
+        (g) => g.participantName === cleanedName && g.birthDate === birthIso
+      );
+
+    manualBoothCheckPreview.innerHTML = '';
+
+    const gbPill = document.createElement('span');
+    if (hasGuestbookToday) {
+      gbPill.className = 'manual-check-pill manual-check-pill--ok';
+      gbPill.textContent = '당일 방명록 접수 확인';
+    } else if (hasGuestbookAnyDate) {
+      gbPill.className = 'manual-check-pill manual-check-pill--warn';
+      gbPill.textContent = '방명록 이력 있음 (당일 미접수 · 예외 확인 필요)';
+    } else {
+      gbPill.className = 'manual-check-pill manual-check-pill--warn';
+      gbPill.textContent = '당일 방명록 미접수자 (등록 시 예외 확인)';
+    }
+    manualBoothCheckPreview.appendChild(gbPill);
+
+    const boothMeta = getSelectedManualBoothOptionMeta();
+    if (boothMeta) {
+      const isDupToday = cachedBoothAttendanceEntries.some((a) => {
+        const sameBooth = boothMeta.boothCode
+          ? a.boothCode === boothMeta.boothCode
+          : a.boothName === boothMeta.boothName;
+        return (
+          sameBooth &&
+          a.attendanceDate === todayKst &&
+          a.participantName === cleanedName &&
+          a.birthDate === birthIso
+        );
+      });
+      if (isDupToday) {
+        const dupPill = document.createElement('span');
+        dupPill.className = 'manual-check-pill manual-check-pill--danger';
+        dupPill.textContent = '선택 부스 당일 중복 출석 이력 있음';
+        manualBoothCheckPreview.appendChild(dupPill);
+      }
+    }
+
+    manualBoothCheckPreview.classList.remove('hidden');
+  }
+
+  function getUniqueGuestbookSuggestions(rawQuery) {
+    const sorted = sortEntriesNewestFirst(cachedGuestbookEntries);
+    const seen = new Set();
+    const unique = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const entry = sorted[i];
+      const key = `${entry.participantName}|${entry.birthDate}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!rawQuery || matchesParticipantSearch(entry, rawQuery, false)) {
+        unique.push(entry);
+      }
+      if (unique.length >= (rawQuery ? 8 : 6)) break;
+    }
+    return unique;
+  }
+
+  function hideManualBoothGuestSuggestions() {
+    if (manualBoothGuestSuggestions) {
+      manualBoothGuestSuggestions.classList.add('hidden');
+    }
+  }
+
+  function applyGuestbookEntryToManualBoothForm(entry) {
+    if (!entry) return;
+    manualBoothName.value = entry.participantName || '';
+    manualBoothBirthDate.value = normalizeFlexibleBirthDateIso(entry.birthDate) || entry.birthDate || '';
+
+    document.querySelectorAll('input[name="manualBoothGender"]').forEach((radio) => {
+      radio.checked = radio.value === normalizeGender(entry.gender);
+    });
+    document.querySelectorAll('input[name="manualBoothYouthCategory"]').forEach((radio) => {
+      radio.checked = radio.value === entry.youthCategory;
+    });
+    syncManualBoothOrgVisibility(entry.youthCategory);
+    if (entry.youthCategory === ORG_CATEGORY_VALUE) {
+      manualBoothOrganizationName.value = entry.organizationName || '';
+    }
+    if (manualBoothPrivacyConsent) {
+      manualBoothPrivacyConsent.checked = formatConsentMark(entry.privacyConsent) === 'O';
+    }
+
+    if (manualBoothGuestSearch) {
+      manualBoothGuestSearch.value = '';
+    }
+    if (manualBoothGuestClearBtn) {
+      manualBoothGuestClearBtn.classList.add('hidden');
+    }
+    if (manualBoothSelectedChip && manualBoothSelectedChipText) {
+      const catText =
+        entry.youthCategory === ORG_CATEGORY_VALUE && entry.organizationName
+          ? `${entry.youthCategory}(${entry.organizationName})`
+          : entry.youthCategory || '-';
+      manualBoothSelectedChipText.textContent = `방명록 불러옴: ${entry.participantName} (${entry.birthDate} · ${entry.gender || '-'} · ${catText})`;
+      manualBoothSelectedChip.classList.remove('hidden');
+    }
+
+    hideManualBoothGuestSuggestions();
+    hideManualBoothAlert();
+    updateManualBoothBirthAndYouthPreview();
+    updateManualBoothCheckPreview();
+  }
+
+  function renderManualBoothGuestSuggestions() {
+    if (!manualBoothGuestSuggestions || !manualBoothGuestSearch) return;
+    const rawQuery = manualBoothGuestSearch.value.trim();
+    const tokens = tokenizeSearchQuery(rawQuery);
+    if (manualBoothGuestClearBtn) {
+      manualBoothGuestClearBtn.classList.toggle('hidden', !rawQuery);
+    }
+
+    const matches = getUniqueGuestbookSuggestions(rawQuery);
+    manualBoothGuestSuggestions.innerHTML = '';
+
+    if (matches.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'autocomplete-empty';
+      empty.textContent =
+        cachedGuestbookEntries.length === 0
+          ? '등록된 방명록 참가자가 없습니다. 아래 양식에 직접 입력해주세요.'
+          : '일치하는 방명록 참가자가 없습니다. 아래 양식에 직접 입력해 등록할 수 있습니다.';
+      manualBoothGuestSuggestions.appendChild(empty);
+      manualBoothGuestSuggestions.classList.remove('hidden');
+      return;
+    }
+
+    matches.forEach((entry) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'autocomplete-item';
+      btn.setAttribute('role', 'option');
+
+      const mainRow = document.createElement('div');
+      mainRow.className = 'autocomplete-item-main';
+      const nameSpan = document.createElement('span');
+      appendHighlightedText(nameSpan, entry.participantName, tokens);
+      mainRow.appendChild(nameSpan);
+      mainRow.appendChild(createGenderBadge(entry.gender));
+      mainRow.appendChild(createCategoryBadge(entry.youthCategory));
+
+      const subRow = document.createElement('div');
+      subRow.className = 'autocomplete-item-sub';
+      const birthSpan = document.createElement('span');
+      appendHighlightedBirthDate(birthSpan, entry.birthDate, tokens);
+      subRow.appendChild(birthSpan);
+      if (entry.organizationName) {
+        const sep = document.createTextNode(' · ');
+        const orgSpan = document.createElement('span');
+        appendHighlightedText(orgSpan, entry.organizationName, tokens);
+        subRow.appendChild(sep);
+        subRow.appendChild(orgSpan);
+      }
+      subRow.appendChild(document.createTextNode(` · 방문 ${entry.attendanceDate}`));
+
+      btn.appendChild(mainRow);
+      btn.appendChild(subRow);
+      btn.addEventListener('click', () => applyGuestbookEntryToManualBoothForm(entry));
+      manualBoothGuestSuggestions.appendChild(btn);
+    });
+
+    manualBoothGuestSuggestions.classList.remove('hidden');
+  }
+
+  function clearSelectedManualBoothGuest(clearFields = false) {
+    if (manualBoothSelectedChip) manualBoothSelectedChip.classList.add('hidden');
+    if (manualBoothGuestSearch) manualBoothGuestSearch.value = '';
+    if (manualBoothGuestClearBtn) manualBoothGuestClearBtn.classList.add('hidden');
+    hideManualBoothGuestSuggestions();
+    if (clearFields) {
+      manualBoothName.value = '';
+      manualBoothBirthDate.value = '';
+      document.querySelectorAll('input[name="manualBoothGender"]').forEach((r) => {
+        r.checked = false;
+      });
+      document.querySelectorAll('input[name="manualBoothYouthCategory"]').forEach((r) => {
+        r.checked = false;
+      });
+      syncManualBoothOrgVisibility('');
+      if (manualBoothPrivacyConsent) manualBoothPrivacyConsent.checked = false;
+      updateManualBoothBirthAndYouthPreview();
+      updateManualBoothCheckPreview();
+    }
+  }
+
+  function openManualBoothModal() {
+    if (!manualBoothModal || !manualBoothForm) return;
+    pauseAutoRefreshForModal();
+    manualBoothForm.reset();
+    populateManualBoothSelect();
+    clearSelectedManualBoothGuest(false);
+    syncManualBoothOrgVisibility('');
+    hideManualBoothAlert();
+    updateManualBoothBirthAndYouthPreview();
+    updateManualBoothCheckPreview();
+    manualBoothModal.classList.remove('hidden');
+    if (manualBoothSelect && !manualBoothSelect.value && !manualBoothSelect.disabled) {
+      manualBoothSelect.focus();
+    } else if (manualBoothGuestSearch) {
+      manualBoothGuestSearch.focus();
+    }
+  }
+
+  function closeManualBoothModal() {
+    if (!manualBoothModal) return;
+    hideManualBoothGuestSuggestions();
+    manualBoothModal.classList.add('hidden');
+    hideManualBoothAlert();
+    resumeAutoRefreshAfterModal();
+  }
+
+  if (openManualBoothModalBtn) {
+    openManualBoothModalBtn.addEventListener('click', openManualBoothModal);
+  }
+  if (closeManualBoothModalBtn) {
+    closeManualBoothModalBtn.addEventListener('click', closeManualBoothModal);
+  }
+  if (cancelManualBoothBtn) {
+    cancelManualBoothBtn.addEventListener('click', closeManualBoothModal);
+  }
+  if (manualBoothModal) {
+    manualBoothModal.addEventListener('click', (e) => {
+      if (e.target === manualBoothModal) {
+        closeManualBoothModal();
+        return;
+      }
+      if (
+        manualBoothAutocompleteWrap &&
+        !manualBoothAutocompleteWrap.contains(e.target)
+      ) {
+        hideManualBoothGuestSuggestions();
+      }
+    });
+  }
+
+  if (manualBoothGuestSearch) {
+    manualBoothGuestSearch.addEventListener('focus', renderManualBoothGuestSuggestions);
+    manualBoothGuestSearch.addEventListener('input', renderManualBoothGuestSuggestions);
+  }
+  if (manualBoothGuestClearBtn) {
+    manualBoothGuestClearBtn.addEventListener('click', () => {
+      manualBoothGuestSearch.value = '';
+      manualBoothGuestClearBtn.classList.add('hidden');
+      renderManualBoothGuestSuggestions();
+      manualBoothGuestSearch.focus();
+    });
+  }
+  if (manualBoothClearSelectedBtn) {
+    manualBoothClearSelectedBtn.addEventListener('click', () => {
+      clearSelectedManualBoothGuest(true);
+      if (manualBoothGuestSearch) manualBoothGuestSearch.focus();
+    });
+  }
+
+  if (manualBoothSelect) {
+    manualBoothSelect.addEventListener('change', () => {
+      hideManualBoothAlert();
+      updateManualBoothCheckPreview();
+    });
+  }
+  if (manualBoothName) {
+    manualBoothName.addEventListener('input', () => {
+      hideManualBoothAlert();
+      updateManualBoothCheckPreview();
+    });
+  }
+  if (manualBoothBirthDate) {
+    manualBoothBirthDate.addEventListener('input', () => {
+      updateManualBoothBirthAndYouthPreview();
+      updateManualBoothCheckPreview();
+      hideManualBoothAlert();
+    });
+    manualBoothBirthDate.addEventListener('blur', () => {
+      const normalized = normalizeFlexibleBirthDateIso(manualBoothBirthDate.value);
+      if (normalized) {
+        manualBoothBirthDate.value = normalized;
+        updateManualBoothBirthAndYouthPreview();
+        updateManualBoothCheckPreview();
+      }
+    });
+  }
+  document.querySelectorAll('input[name="manualBoothGender"]').forEach((radio) => {
+    radio.addEventListener('change', hideManualBoothAlert);
+  });
+  document.querySelectorAll('input[name="manualBoothYouthCategory"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      syncManualBoothOrgVisibility(radio.value);
+      hideManualBoothAlert();
+    });
+  });
+  if (manualBoothOrganizationName) {
+    manualBoothOrganizationName.addEventListener('input', hideManualBoothAlert);
+  }
+  if (manualBoothPrivacyConsent) {
+    manualBoothPrivacyConsent.addEventListener('change', hideManualBoothAlert);
+  }
+  if (manualBoothMaterialConsent) {
+    manualBoothMaterialConsent.addEventListener('change', hideManualBoothAlert);
+  }
+
+  if (manualBoothForm) {
+    manualBoothForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideManualBoothAlert();
+
+      const boothMeta = getSelectedManualBoothOptionMeta();
+      if (!boothMeta || !boothMeta.boothName) {
+        showManualBoothAlert('출석을 등록할 부스를 선택해주세요.');
+        if (manualBoothSelect) manualBoothSelect.focus();
+        return;
+      }
+
+      const nameCheck = validateParticipantName(manualBoothName.value);
+      if (!nameCheck.valid) {
+        showManualBoothAlert(nameCheck.message);
+        manualBoothName.focus();
+        return;
+      }
+
+      const birthDate = normalizeFlexibleBirthDateIso(manualBoothBirthDate.value);
+      if (!birthDate) {
+        showManualBoothAlert('올바른 생년월일(6자리 YYMMDD 또는 yyyy-mm-dd)을 입력해주세요.');
+        manualBoothBirthDate.focus();
+        return;
+      }
+      manualBoothBirthDate.value = birthDate;
+
+      const gender = getSelectedManualBoothGender();
+      if (!ALLOWED_GENDERS.includes(gender)) {
+        showManualBoothAlert('성별(여/남)을 선택해주세요.');
+        return;
+      }
+
+      const youthCategory = getSelectedManualBoothCategory();
+      if (!YOUTH_CATEGORIES.includes(youthCategory)) {
+        showManualBoothAlert('광주시 청년 구분을 선택해주세요.');
+        return;
+      }
+
+      const organizationName =
+        youthCategory === ORG_CATEGORY_VALUE ? manualBoothOrganizationName.value.trim() : '';
+      if (youthCategory === ORG_CATEGORY_VALUE && !organizationName) {
+        showManualBoothAlert('소속 기관 또는 단체명을 입력해주세요.');
+        manualBoothOrganizationName.focus();
+        return;
+      }
+
+      if (!manualBoothPrivacyConsent.checked) {
+        showManualBoothAlert('참가자의 개인정보 수집·이용 동의를 확인해 체크해주세요.');
+        manualBoothPrivacyConsent.focus();
+        return;
+      }
+
+      if (!manualBoothMaterialConsent.checked) {
+        showManualBoothAlert('참가자의 프로그램 체험 재료 수령 동의를 확인해 체크해주세요.');
+        manualBoothMaterialConsent.focus();
+        return;
+      }
+
+      const reqPayload = {
+        boothCode: boothMeta.boothCode,
+        boothName: boothMeta.boothName,
+        sheetName: boothMeta.sheetName,
+        participantName: nameCheck.cleanedName,
+        gender,
+        birthDate,
+        youthCategory,
+        organizationName,
+        privacyConsent: 'O',
+        materialConsent: 'O',
+        allowWithoutGuestbook: false,
+        allowDuplicate: false,
+      };
+
+      submitManualBoothBtn.disabled = true;
+      const prevBtnText = submitManualBoothBtn.textContent;
+      submitManualBoothBtn.textContent = '등록 중...';
+
+      try {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const result = await adminRegisterBoothAttendanceApi(reqPayload);
+
+          if (result.status === 'guestbook_required') {
+            const ok = window.confirm(
+              `[방명록 미접수자 경고]\n${nameCheck.cleanedName} (${birthDate}) 참가자의 당일 방명록 접수 기록이 확인되지 않습니다.\n\n현장 스태프 판단으로 방명록 미접수 예외 처리를 진행하여 [${boothMeta.boothName}] 부스 출석을 등록하시겠습니까?`
+            );
+            if (!ok) {
+              showManualBoothAlert(
+                '방명록 미접수자로 등록이 취소되었습니다. [방명록 현황] 탭에서 방명록을 먼저 수기 등록해 주세요.'
+              );
+              return;
+            }
+            reqPayload.allowWithoutGuestbook = true;
+            continue;
+          }
+
+          if (result.status === 'duplicate') {
+            const ok = window.confirm(
+              `[부스 중복 참여 경고]\n[${boothMeta.boothName}] 부스에 이미 동일한 참가자(${nameCheck.cleanedName} / ${birthDate})의 당일 출석 기록이 존재합니다.\n\n현장 스태프 판단으로 중복 참여 예외 처리를 진행하여 추가 등록하시겠습니까?`
+            );
+            if (!ok) {
+              showManualBoothAlert(
+                result.message || '해당 부스에 이미 출석 기록이 존재하여 등록이 취소되었습니다.'
+              );
+              return;
+            }
+            reqPayload.allowDuplicate = true;
+            continue;
+          }
+
+          if (result.status === 'success') {
+            closeManualBoothModal();
+            await loadDashboardData({ silent: true });
+            showDashboardFeedback(
+              result.message || `[${boothMeta.boothName}] ${nameCheck.cleanedName}님 부스 출석 수기 등록이 완료되었습니다.`,
+              'success'
+            );
+            return;
+          }
+
+          showManualBoothAlert(result.message || '부스 출석 수기 등록에 실패했습니다.');
+          return;
+        }
+      } catch (err) {
+        if (handleUnauthorizedError(err)) {
+          closeManualBoothModal();
+          return;
+        }
+        showManualBoothAlert(err.message || '부스 출석 수기 등록 중 오류가 발생했습니다.');
+      } finally {
+        submitManualBoothBtn.disabled = false;
+        submitManualBoothBtn.textContent = prevBtnText;
+      }
+    });
+  }
 });

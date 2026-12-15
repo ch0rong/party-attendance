@@ -13,6 +13,7 @@ const STATIC_FILES = [
   'index.html',
   'admin.html',
   'style.css',
+  'capture-guard.js',
   'app.js',
   'admin.js',
 ];
@@ -20,7 +21,7 @@ const STATIC_FILES = [
 function copyDirRecursive(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    if (entry.name === '.gitkeep') continue;
+    if (entry.name === '.gitkeep' || entry.name === 'fonts') continue;
     const srcPath = path.join(src, entry.name);
     const destPath = path.join(dest, entry.name);
     if (entry.isDirectory()) {

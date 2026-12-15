@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>부스별 출석 QR 관리 | 2026 연말 네트워킹 파티 &lt;응답하라 더누림&gt;</title>
+  <link rel="dns-prefetch" href="https://script.google.com" />
+  <link rel="preconnect" href="https://script.google.com" crossorigin />
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -443,7 +446,12 @@
                 오타·생년월일·성별 수정 시 기존에 기록된 부스 출석부 정보도 함께 자동 동기화됩니다.
               </p>
             </div>
-            <span id="gbFilteredCount" class="count-summary-badge">표시 중 0명</span>
+            <div class="table-header-actions">
+              <span id="gbFilteredCount" class="count-summary-badge">표시 중 0명</span>
+              <button type="button" id="openManualGuestbookModalBtn" class="btn btn--primary btn--sm">
+                + 방명록 수기 등록
+              </button>
+            </div>
           </div>
 
           <!-- 빠른 검색 바 -->
@@ -521,7 +529,12 @@
                 부스 카드를 클릭하면 해당 부스 참가자 명단만 필터링하여 확인할 수 있습니다.
               </p>
             </div>
-            <span id="boothTotalSummaryBadge" class="count-summary-badge">전체 0건</span>
+            <div class="table-header-actions">
+              <span id="boothTotalSummaryBadge" class="count-summary-badge">전체 0건</span>
+              <button type="button" id="openManualBoothModalBtn" class="btn btn--primary btn--sm">
+                + 부스 출석 수기 등록
+              </button>
+            </div>
           </div>
 
           <div id="boothSummaryCards" class="booth-summary-grid"></div>
@@ -792,10 +805,324 @@
     </div>
   </div>
 
+  <!-- 방명록 수기 등록 모달 (탭 2) -->
+  <div id="manualGuestbookModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="manualGbModalTitle">
+    <div class="modal-dialog edit-modal-dialog manual-modal-dialog">
+      <div class="modal-header">
+        <h2 id="manualGbModalTitle" class="modal-title">방명록 수기 등록</h2>
+        <button type="button" id="closeManualGbModalBtn" class="modal-close-btn" aria-label="닫기">&times;</button>
+      </div>
+
+      <div class="sync-notice-box">
+        QR 스캔이 어려운 참가자를 현장 스태프가 직접 등록합니다. 등록 시 서버 기준 날짜·시간·청년여부가 자동 계산되며, 이후 본인 휴대폰으로 부스 QR을 스캔해도 방명록 접수자로 정상 인식됩니다.
+      </div>
+
+      <form id="manualGuestbookForm" class="form-stack form-stack--compact" novalidate>
+        <div class="form-grid-2">
+          <div class="form-group form-group--compact">
+            <label for="manualGbName" class="form-label form-label--compact">
+              성명 <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="manualGbName"
+              class="form-input form-input--compact"
+              placeholder="한글 2~5자 실명"
+              maxlength="10"
+              autocomplete="off"
+              required
+            />
+          </div>
+
+          <div class="form-group form-group--compact">
+            <label for="manualGbBirthDate" class="form-label form-label--compact">
+              생년월일 (6자리 또는 yyyy-mm-dd) <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="manualGbBirthDate"
+              class="form-input form-input--compact"
+              inputmode="numeric"
+              placeholder="예: 960211 또는 1996-02-11"
+              maxlength="10"
+              autocomplete="off"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="form-group form-group--compact">
+          <span class="form-label form-label--compact">
+            성별 <span class="required-mark" aria-hidden="true">*</span>
+          </span>
+          <div class="radio-btn-grid radio-btn-grid--2" role="radiogroup" aria-label="방명록 수기 등록 성별">
+            <label class="radio-btn-item">
+              <input type="radio" name="manualGbGender" value="여" />
+              <span>여</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualGbGender" value="남" />
+              <span>남</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="youth-preview-row">
+          <span id="manualGbBirthPreview" class="youth-preview-label">생년월일 기준 자동 판별 청년여부</span>
+          <span id="manualGbYouthStatusPreview" class="badge badge--non-youth">생년월일 입력 필요</span>
+        </div>
+
+        <div class="form-group form-group--compact">
+          <span class="form-label form-label--compact">
+            광주시 청년 구분 <span class="required-mark" aria-hidden="true">*</span>
+          </span>
+          <div class="radio-btn-grid radio-btn-grid--5" role="radiogroup" aria-label="방명록 수기 등록 광주시 청년 구분">
+            <label class="radio-btn-item">
+              <input type="radio" name="manualGbYouthCategory" value="거주" />
+              <span>거주</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualGbYouthCategory" value="재직" />
+              <span>재직</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualGbYouthCategory" value="재학" />
+              <span>재학</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualGbYouthCategory" value="활동" />
+              <span>활동</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualGbYouthCategory" value="기관/단체" />
+              <span>기관/단체</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="manualGbOrganizationWrap" class="form-group form-group--compact hidden">
+          <label for="manualGbOrganizationName" class="form-label form-label--compact">
+            기관/단체명 <span class="required-mark" aria-hidden="true">*</span>
+          </label>
+          <input
+            type="text"
+            id="manualGbOrganizationName"
+            class="form-input form-input--compact"
+            placeholder="소속 기관 또는 단체명 입력"
+            maxlength="40"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="manual-consent-box">
+          <label class="manual-consent-check" for="manualGbPrivacyConsent">
+            <input type="checkbox" id="manualGbPrivacyConsent" />
+            <span><strong>[필수]</strong> 참가자 본인의 개인정보 수집·이용 동의를 확인했습니다.</span>
+          </label>
+        </div>
+
+        <div id="manualGbAlert" class="alert alert--danger alert--compact hidden" role="alert"></div>
+
+        <div class="edit-modal-footer edit-modal-footer--end">
+          <div class="edit-modal-footer-right">
+            <button type="button" id="cancelManualGbBtn" class="btn btn--secondary btn--sm">
+              취소
+            </button>
+            <button type="submit" id="submitManualGbBtn" class="btn btn--primary btn--sm">
+              방명록 수기 등록
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 부스 출석 수기 등록 모달 (탭 3) -->
+  <div id="manualBoothModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="manualBoothModalTitle">
+    <div class="modal-dialog edit-modal-dialog manual-modal-dialog">
+      <div class="modal-header">
+        <h2 id="manualBoothModalTitle" class="modal-title">부스 출석 수기 등록</h2>
+        <button type="button" id="closeManualBoothModalBtn" class="modal-close-btn" aria-label="닫기">&times;</button>
+      </div>
+
+      <div class="sync-notice-box sync-notice-box--booth">
+        관리자 권한으로 활성화 시각 제한 없이 부스 출석을 등록합니다. 방명록 미접수자 또는 중복 참여 시 경고 안내 후 스태프 확인을 거쳐 예외 등록할 수 있습니다.
+      </div>
+
+      <form id="manualBoothForm" class="form-stack form-stack--compact" novalidate>
+        <!-- 1) 부스 선택 -->
+        <div class="form-group form-group--compact">
+          <label for="manualBoothSelect" class="form-label form-label--compact">
+            부스 선택 <span class="required-mark" aria-hidden="true">*</span>
+          </label>
+          <select id="manualBoothSelect" class="form-select form-select--compact" required></select>
+        </div>
+
+        <!-- 2) 기존 방명록 참가자 자동완성 검색 -->
+        <div class="form-group form-group--compact">
+          <label for="manualBoothGuestSearch" class="form-label form-label--compact">
+            방명록 참가자 검색 <span class="optional-mark">(선택 시 자동 입력 · 직접 입력도 가능)</span>
+          </label>
+          <div id="manualBoothAutocompleteWrap" class="autocomplete-wrap">
+            <div class="autocomplete-input-row">
+              <svg class="quick-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="text"
+                id="manualBoothGuestSearch"
+                class="autocomplete-input"
+                placeholder="방명록 성명 또는 생년월일(예: 홍길동, 980512) 검색..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button type="button" id="manualBoothGuestClearBtn" class="search-clear-btn hidden" aria-label="검색 초기화">
+                &times;
+              </button>
+            </div>
+            <div id="manualBoothGuestSuggestions" class="autocomplete-dropdown hidden" role="listbox" aria-label="방명록 참가자 검색 결과"></div>
+          </div>
+          <div id="manualBoothSelectedChip" class="selected-guest-chip hidden">
+            <span id="manualBoothSelectedChipText"></span>
+            <button type="button" id="manualBoothClearSelectedBtn" class="selected-guest-clear-btn" aria-label="선택 해제">
+              선택 해제
+            </button>
+          </div>
+        </div>
+
+        <!-- 실시간 방명록/중복 상태 안내 -->
+        <div id="manualBoothCheckPreview" class="manual-check-preview hidden" aria-live="polite"></div>
+
+        <!-- 3) 참가자 정보 (자동완성 또는 직접 입력) -->
+        <div class="form-grid-2">
+          <div class="form-group form-group--compact">
+            <label for="manualBoothName" class="form-label form-label--compact">
+              성명 <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="manualBoothName"
+              class="form-input form-input--compact"
+              placeholder="한글 2~5자 실명"
+              maxlength="10"
+              autocomplete="off"
+              required
+            />
+          </div>
+
+          <div class="form-group form-group--compact">
+            <label for="manualBoothBirthDate" class="form-label form-label--compact">
+              생년월일 (6자리 또는 yyyy-mm-dd) <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              type="text"
+              id="manualBoothBirthDate"
+              class="form-input form-input--compact"
+              inputmode="numeric"
+              placeholder="예: 960211 또는 1996-02-11"
+              maxlength="10"
+              autocomplete="off"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="form-group form-group--compact">
+          <span class="form-label form-label--compact">
+            성별 <span class="required-mark" aria-hidden="true">*</span>
+          </span>
+          <div class="radio-btn-grid radio-btn-grid--2" role="radiogroup" aria-label="부스 출석 수기 등록 성별">
+            <label class="radio-btn-item">
+              <input type="radio" name="manualBoothGender" value="여" />
+              <span>여</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualBoothGender" value="남" />
+              <span>남</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="youth-preview-row">
+          <span id="manualBoothBirthPreview" class="youth-preview-label">생년월일 기준 자동 판별 청년여부</span>
+          <span id="manualBoothYouthStatusPreview" class="badge badge--non-youth">생년월일 입력 필요</span>
+        </div>
+
+        <div class="form-group form-group--compact">
+          <span class="form-label form-label--compact">
+            광주시 청년 구분 <span class="required-mark" aria-hidden="true">*</span>
+          </span>
+          <div class="radio-btn-grid radio-btn-grid--5" role="radiogroup" aria-label="부스 출석 수기 등록 광주시 청년 구분">
+            <label class="radio-btn-item">
+              <input type="radio" name="manualBoothYouthCategory" value="거주" />
+              <span>거주</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualBoothYouthCategory" value="재직" />
+              <span>재직</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualBoothYouthCategory" value="재학" />
+              <span>재학</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualBoothYouthCategory" value="활동" />
+              <span>활동</span>
+            </label>
+            <label class="radio-btn-item">
+              <input type="radio" name="manualBoothYouthCategory" value="기관/단체" />
+              <span>기관/단체</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="manualBoothOrganizationWrap" class="form-group form-group--compact hidden">
+          <label for="manualBoothOrganizationName" class="form-label form-label--compact">
+            기관/단체명 <span class="required-mark" aria-hidden="true">*</span>
+          </label>
+          <input
+            type="text"
+            id="manualBoothOrganizationName"
+            class="form-input form-input--compact"
+            placeholder="소속 기관 또는 단체명 입력"
+            maxlength="40"
+            autocomplete="off"
+          />
+        </div>
+
+        <!-- 4) 동의 확인 체크박스 -->
+        <div class="manual-consent-box">
+          <label class="manual-consent-check" for="manualBoothPrivacyConsent">
+            <input type="checkbox" id="manualBoothPrivacyConsent" />
+            <span><strong>[필수]</strong> 참가자 본인의 개인정보 수집·이용 동의를 확인했습니다.</span>
+          </label>
+          <label class="manual-consent-check" for="manualBoothMaterialConsent">
+            <input type="checkbox" id="manualBoothMaterialConsent" />
+            <span><strong>[필수]</strong> 참가자 본인의 프로그램 체험 재료 수령 동의를 확인했습니다.</span>
+          </label>
+        </div>
+
+        <div id="manualBoothAlert" class="alert alert--danger alert--compact hidden" role="alert"></div>
+
+        <div class="edit-modal-footer edit-modal-footer--end">
+          <div class="edit-modal-footer-right">
+            <button type="button" id="cancelManualBoothBtn" class="btn btn--secondary btn--sm">
+              취소
+            </button>
+            <button type="submit" id="submitManualBoothBtn" class="btn btn--primary btn--sm">
+              부스 출석 수기 등록
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <footer class="site-footer" aria-hidden="true"></footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-  <script src="./config.js" onerror="void 0"></script>
-  <script src="./admin.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+  <script src="./config.js" defer onerror="void 0"></script>
+  <script src="./admin.js" defer></script>
 </body>
 </html>

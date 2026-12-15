@@ -3,18 +3,19 @@
  * 부스별 출석부 QR 웹 애플리케이션 Google Apps Script 백엔드 (apps-script/Code.gs)
  *
  * [전용 시트 구성]
- * 1. 2026연말파티_방명록 (방명록 통합 탭 1개, 12열):
- *    연번 | 방문날짜(yyyy-mm-dd) | 방문시간(HH:mm:ss) | 코드 | 방명록명 | 성명 | 성별 | 생년월일(yyyy-mm-dd) | 청년여부 | 광주시청년구분 | 기관/단체명 | 개인정보동의
- * 2. 출석_<프로그램명> (각 프로그램/부스별 자동 생성 탭, 13열):
- *    연번 | 출석날짜(yyyy-mm-dd) | 출석시간(HH:mm:ss) | 부스코드 | 부스명 | 성명 | 성별 | 생년월일(yyyy-mm-dd) | 청년여부 | 광주시청년구분 | 기관/단체명 | 개인정보동의 | 재료수령동의
+ * 1. 2026연말파티_방명록 (방명록 통합 탭 1개, 13열):
+ *    연번 | 방문날짜(yyyy-mm-dd) | 방문시간(HH:mm:ss) | 코드 | 방명록명 | 성명 | 성별 | 생년월일(yyyy-mm-dd) | 청년여부 | 광주시청년구분 | 기관/단체명 | 개인정보동의 | 등록경로
+ * 2. 출석_<프로그램명> (각 프로그램/부스별 자동 생성 탭, 14열):
+ *    연번 | 출석날짜(yyyy-mm-dd) | 출석시간(HH:mm:ss) | 부스코드 | 부스명 | 성명 | 성별 | 생년월일(yyyy-mm-dd) | 청년여부 | 광주시청년구분 | 기관/단체명 | 개인정보동의 | 재료수령동의 | 등록경로
  * 3. 2026연말파티_부스목록 (관리자 QR 메타데이터, 7열):
  *    생성일시 | 부스코드 | 부스명 | 행사날짜(yyyy-mm-dd) | 활성화시작시각(HH:mm) | QR유형 | 운영시간
  *
  * [주요 보안 및 데이터 정책]
- * - doPost(e) 상단에서 서버 시간(new Date(), KST) 기준으로 활성화 시각 이전 요청을 즉시 차단
+ * - doPost(e) 상단에서 서버 시간(new Date(), KST) 기준으로 활성화 시각 이전 요청을 즉시 차단 (관리자 수기 등록은 관리자 PIN 인증으로 우회 허용)
  * - 프로그램 출석 등록 시 2026연말파티_방명록 당일 접수 여부(성명+생년월일)를 서버에서 이중 검증
  * - 모든 날짜(출석날짜, 방문날짜, 생년월일, 행사날짜)는 예외 없이 yyyy-mm-dd 텍스트(@) 형식으로 저장
  * - 날짜와 시간(HH:mm:ss)을 별도 열로 명확히 분리 저장, 동의 항목은 O / X로 표기
+ * - 등록경로 열(기존 열 순서 유지, 마지막 열 추가)에 'QR' / '관리자수기' 구분 기록
  */
 
 const PROGRAM_SHEET_PREFIX = '출석_';
@@ -35,6 +36,7 @@ const ATTENDANCE_HEADERS = [
   '기관/단체명',
   '개인정보동의',
   '재료수령동의',
+  '등록경로',
 ];
 
 const GUESTBOOK_HEADERS = [
@@ -50,6 +52,7 @@ const GUESTBOOK_HEADERS = [
   '광주시청년구분',
   '기관/단체명',
   '개인정보동의',
+  '등록경로',
 ];
 
 const BOOTH_HEADERS = [
@@ -71,9 +74,19 @@ const ADMIN_PASSWORD_PROPERTY_KEY = 'ADMIN_PASSWORD';
 const SPREADSHEET_ID_PROPERTY_KEY = 'SPREADSHEET_ID';
 const DEFAULT_ADMIN_PASSWORD = '1234';
 const CACHE_KEY_BOOTHS_MAP = 'gjyouth_booths_map_v1';
-const CACHE_KEY_SCHEMA_PREFIX = 'gjyouth_schema_v2_';
+const CACHE_KEY_SCHEMA_PREFIX = 'gjyouth_schema_v3_';
+const CACHE_KEY_GUESTBOOK_DAY_PREFIX = 'gjyouth_gb_day_v1_';
 const CACHE_TTL_BOOTHS_SEC = 300; // 5분
+const CACHE_TTL_GUESTBOOK_DAY_SEC = 300; // 5분
 const CACHE_TTL_SCHEMA_SEC = 21600; // 6시간
+
+var _memoizedSpreadsheet = null;
+var _memoizedAdminPassword = null;
+
+const REGISTRATION_SOURCE_QR = 'QR';
+const REGISTRATION_SOURCE_MANUAL = '관리자수기';
+const DEFAULT_MANUAL_GUESTBOOK_CODE = 'gjyouth-MANUAL-GB';
+const DEFAULT_MANUAL_GUESTBOOK_NAME = '현장 수기 방명록';
 
 const ALLOWED_YOUTH_CATEGORIES = ['거주', '재직', '재학', '활동', '기관/단체'];
 const ALLOWED_GENDERS = ['여', '남'];
@@ -109,19 +122,25 @@ const ADMIN_ACTIONS = [
   'deleteGuestbookEntry',
   'updateBoothEntry',
   'deleteBoothEntry',
+  'adminRegisterGuestbook',
+  'adminRegisterBoothAttendance',
 ];
+
+const READ_ONLY_ADMIN_ACTIONS = ['verifyAdmin', 'listBooths', 'getDashboardData'];
 
 /**
  * 관리자 비밀번호 검증
  * - 스크립트 속성(ADMIN_PASSWORD)이 설정되어 있으면 해당 값 사용, 미설정 시 '1234'
  */
 function verifyAdminPassword(providedPassword) {
-  const savedPassword =
-    PropertiesService.getScriptProperties().getProperty(ADMIN_PASSWORD_PROPERTY_KEY) ||
-    DEFAULT_ADMIN_PASSWORD;
+  if (_memoizedAdminPassword === null) {
+    _memoizedAdminPassword =
+      PropertiesService.getScriptProperties().getProperty(ADMIN_PASSWORD_PROPERTY_KEY) ||
+      DEFAULT_ADMIN_PASSWORD;
+  }
 
   const input = String(providedPassword || '');
-  if (input !== savedPassword) {
+  if (input !== _memoizedAdminPassword) {
     return {
       ok: false,
       status: 'unauthorized',
@@ -133,6 +152,7 @@ function verifyAdminPassword(providedPassword) {
 
 /**
  * GET 요청 처리
+ * - ?action=ping (콜드스타트 워밍업용 경량 엔드포인트)
  * - ?action=getBooth&code=gjyouth-XXXXXX
  * - ?action=getDashboardData&adminPassword=...
  */
@@ -140,6 +160,10 @@ function doGet(e) {
   try {
     const params = (e && e.parameter) || {};
     const action = String(params.action || '').trim();
+
+    if (action === 'ping') {
+      return createJsonResponse({ status: 'ok' });
+    }
 
     if (action === 'getBooth') {
       const code = String(params.code || '').trim();
@@ -176,15 +200,14 @@ function doGet(e) {
 }
 
 /**
- * POST 요청 처리 (LockService 동시성 제어 + 상단 서버 시간 이중 검증)
+ * POST 요청 처리 (쓰기 요청에만 LockService 동시성 제어 + 상단 서버 시간 이중 검증)
+ * - 읽기 전용 관리자 요청(verifyAdmin / listBooths / getDashboardData): Lock 없이 즉시 병렬 응답
  * - 출석 등록 요청(registerPartyAttendance): 최상단에서 서버 시간(new Date()) 기준 활성화 시각 이전 차단
- * - 관리자 요청: verifyAdmin / listBooths / createBooth / updateBooth / deleteBooth
  */
 function doPost(e) {
-  const lock = LockService.getScriptLock();
+  var lock = null;
+  var lockAcquired = false;
   try {
-    lock.waitLock(30000);
-
     if (!e || !e.postData || !e.postData.contents) {
       return createJsonResponse({
         status: 'error',
@@ -195,6 +218,34 @@ function doPost(e) {
     const payload = JSON.parse(e.postData.contents);
     const action = String(payload.action || 'registerPartyAttendance').trim();
     const serverNow = new Date();
+
+    // 읽기 전용 관리자 요청은 ScriptLock 없이 즉시 처리 (참가자 출석과 병목 방지)
+    if (READ_ONLY_ADMIN_ACTIONS.indexOf(action) !== -1) {
+      const readAuth = verifyAdminPassword(payload.adminPassword);
+      if (!readAuth.ok) {
+        return createJsonResponse({
+          status: readAuth.status,
+          message: readAuth.message,
+        });
+      }
+      if (action === 'verifyAdmin') {
+        return createJsonResponse({
+          status: 'success',
+          message: '관리자 인증이 완료되었습니다.',
+        });
+      }
+      if (action === 'listBooths') {
+        return handleListBooths();
+      }
+      if (action === 'getDashboardData') {
+        return handleGetDashboardData(serverNow);
+      }
+    }
+
+    // 쓰기 요청만 ScriptLock 획득
+    lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    lockAcquired = true;
 
     // [보안 핵심] 출석·방명록 등록 요청은 doPost 상단에서 서버 시간(new Date()) 기준으로 활성화 시각 이중 검증
     if (ADMIN_ACTIONS.indexOf(action) === -1) {
@@ -266,6 +317,12 @@ function doPost(e) {
     if (action === 'deleteBoothEntry') {
       return handleDeleteBoothEntry(payload);
     }
+    if (action === 'adminRegisterGuestbook') {
+      return handleAdminRegisterGuestbook(payload, serverNow);
+    }
+    if (action === 'adminRegisterBoothAttendance') {
+      return handleAdminRegisterBoothAttendance(payload, serverNow);
+    }
 
     return createJsonResponse({
       status: 'error',
@@ -277,10 +334,12 @@ function doPost(e) {
       message: '서버 처리 중 오류가 발생했습니다: ' + err.message,
     });
   } finally {
-    try {
-      lock.releaseLock();
-    } catch (releaseErr) {
-      // Lock 미획득 시 무시
+    if (lockAcquired && lock) {
+      try {
+        lock.releaseLock();
+      } catch (releaseErr) {
+        // Lock 미획득 시 무시
+      }
     }
   }
 }
@@ -303,7 +362,7 @@ function invalidateBoothCache() {
 }
 
 /**
- * 기존 시트에 '성별' 열(7열)이 없는 경우 기존 데이터를 보존하며 자동 마이그레이션
+ * 기존 시트에 '성별' 열(7열) 및 신규 후행 열('등록경로')이 없는 경우 기존 데이터를 보존하며 자동 마이그레이션
  * - 확인 완료된 시트는 CacheService(6시간)에 기록해 매 요청마다 헤더 RPC 호출 생략
  */
 function ensureParticipantGenderColumn(sheet, headers) {
@@ -318,16 +377,26 @@ function ensureParticipantGenderColumn(sheet, headers) {
     } catch (err) {}
   }
 
-  if (sheet.getLastColumn() < 7) return;
+  if (sheet.getLastColumn() >= 7) {
+    const col7Header = String(sheet.getRange(1, 7).getDisplayValue() || '').trim();
+    if (col7Header === '생년월일(yyyy-mm-dd)') {
+      sheet.insertColumnBefore(7);
+      const genderHeaderCell = sheet.getRange(1, 7);
+      genderHeaderCell.setNumberFormat('@');
+      genderHeaderCell.setValue('성별');
+      genderHeaderCell.setFontWeight('bold');
+      genderHeaderCell.setBackground('#f1f5f9');
+    }
+  }
 
-  const col7Header = String(sheet.getRange(1, 7).getDisplayValue() || '').trim();
-  if (col7Header === '생년월일(yyyy-mm-dd)') {
-    sheet.insertColumnBefore(7);
-    const genderHeaderCell = sheet.getRange(1, 7);
-    genderHeaderCell.setNumberFormat('@');
-    genderHeaderCell.setValue('성별');
-    genderHeaderCell.setFontWeight('bold');
-    genderHeaderCell.setBackground('#f1f5f9');
+  if (sheet.getLastColumn() < headers.length) {
+    const existingColCount = sheet.getLastColumn();
+    const missingHeaders = headers.slice(existingColCount);
+    const missingRange = sheet.getRange(1, existingColCount + 1, 1, missingHeaders.length);
+    missingRange.setNumberFormat('@');
+    missingRange.setValues([missingHeaders]);
+    missingRange.setFontWeight('bold');
+    missingRange.setBackground('#f1f5f9');
   }
 
   if (cache) {
@@ -343,11 +412,15 @@ function ensureParticipantGenderColumn(sheet, headers) {
  * - 2순위: 현재 바인딩된 활성 스프레드시트(getActiveSpreadsheet) 사용
  */
 function getTargetSpreadsheet() {
+  if (_memoizedSpreadsheet) {
+    return _memoizedSpreadsheet;
+  }
   const propId = String(
     PropertiesService.getScriptProperties().getProperty(SPREADSHEET_ID_PROPERTY_KEY) || ''
   ).trim();
   if (propId) {
-    return SpreadsheetApp.openById(propId);
+    _memoizedSpreadsheet = SpreadsheetApp.openById(propId);
+    return _memoizedSpreadsheet;
   }
   const active = SpreadsheetApp.getActiveSpreadsheet();
   if (!active) {
@@ -355,7 +428,8 @@ function getTargetSpreadsheet() {
       '연결된 구글 스프레드시트를 찾을 수 없습니다. 구글 시트의 [확장 프로그램 → Apps Script]에서 실행하거나, 프로젝트 설정의 스크립트 속성에 SPREADSHEET_ID를 등록해 주세요.'
     );
   }
-  return active;
+  _memoizedSpreadsheet = active;
+  return _memoizedSpreadsheet;
 }
 
 /**
@@ -376,17 +450,17 @@ function getOrCreateSheet(sheetName, headers) {
     headerRange.setFontWeight('bold');
     headerRange.setBackground('#f1f5f9');
     sheet.setFrozenRows(1);
-  } else {
+  } else if (headers === GUESTBOOK_HEADERS || headers === ATTENDANCE_HEADERS) {
+    // 참가자 시트는 CacheService 기반 ensureParticipantGenderColumn에서 성별열+등록경로열을 1회만 검증
     ensureParticipantGenderColumn(sheet, headers);
-    if (sheet.getLastColumn() < headers.length) {
-      const existingColCount = sheet.getLastColumn();
-      const missingHeaders = headers.slice(existingColCount);
-      const missingRange = sheet.getRange(1, existingColCount + 1, 1, missingHeaders.length);
-      missingRange.setNumberFormat('@');
-      missingRange.setValues([missingHeaders]);
-      missingRange.setFontWeight('bold');
-      missingRange.setBackground('#f1f5f9');
-    }
+  } else if (sheet.getLastColumn() < headers.length) {
+    const existingColCount = sheet.getLastColumn();
+    const missingHeaders = headers.slice(existingColCount);
+    const missingRange = sheet.getRange(1, existingColCount + 1, 1, missingHeaders.length);
+    missingRange.setNumberFormat('@');
+    missingRange.setValues([missingHeaders]);
+    missingRange.setFontWeight('bold');
+    missingRange.setBackground('#f1f5f9');
   }
 
   return sheet;
@@ -521,13 +595,19 @@ function verifyServerOpenTime(payload, serverNow) {
 }
 
 /**
- * 생년월일 정규화 (yyyy-mm-dd 또는 6자리 YYMMDD -> yyyy-mm-dd)
+ * 생년월일 정규화 (yyyy-mm-dd, 8자리 YYYYMMDD, 6자리 YYMMDD -> yyyy-mm-dd)
  */
 function normalizeBirthDateToYyyyMmDd(raw) {
   const direct = normalizeDateToYyyyMmDd(raw, '');
   if (direct) return direct;
 
   const digits = String(raw || '').replace(/\D/g, '');
+  if (/^\d{8}$/.test(digits)) {
+    const formatted8 = digits.slice(0, 4) + '-' + digits.slice(4, 6) + '-' + digits.slice(6, 8);
+    const normalized8 = normalizeDateToYyyyMmDd(formatted8, '');
+    if (normalized8) return normalized8;
+  }
+
   if (/^\d{6}$/.test(digits)) {
     const yy = parseInt(digits.slice(0, 2), 10);
     const mm = parseInt(digits.slice(2, 4), 10);
@@ -608,7 +688,7 @@ function rowToBoothObject(row) {
   };
 }
 
-function findBoothByCode(code) {
+function getCachedBoothsMap() {
   const cache = getScriptCacheSafe();
   if (cache) {
     try {
@@ -616,7 +696,7 @@ function findBoothByCode(code) {
       if (cachedRaw) {
         const cachedMap = JSON.parse(cachedRaw);
         if (cachedMap && typeof cachedMap === 'object') {
-          return cachedMap[code] || null;
+          return cachedMap;
         }
       }
     } catch (err) {}
@@ -624,14 +704,14 @@ function findBoothByCode(code) {
 
   const sheet = getOrCreateSheet(SHEET_BOOTHS, BOOTH_HEADERS);
   const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return null;
-
-  const values = sheet.getRange(2, 1, lastRow - 1, BOOTH_HEADERS.length).getDisplayValues();
   const map = {};
-  for (var i = 0; i < values.length; i++) {
-    var rowCode = String(values[i][1] || '').trim();
-    if (rowCode) {
-      map[rowCode] = rowToBoothObject(values[i]);
+  if (lastRow >= 2) {
+    const values = sheet.getRange(2, 1, lastRow - 1, BOOTH_HEADERS.length).getDisplayValues();
+    for (var i = 0; i < values.length; i++) {
+      var rowCode = String(values[i][1] || '').trim();
+      if (rowCode) {
+        map[rowCode] = rowToBoothObject(values[i]);
+      }
     }
   }
 
@@ -644,6 +724,11 @@ function findBoothByCode(code) {
     } catch (err) {}
   }
 
+  return map;
+}
+
+function findBoothByCode(code) {
+  const map = getCachedBoothsMap();
   return map[code] || null;
 }
 
@@ -864,30 +949,84 @@ function normalizeGender(raw) {
   return '';
 }
 
+function invalidateGuestbookDayCache(attendanceDate) {
+  const cache = getScriptCacheSafe();
+  if (!cache || !attendanceDate) return;
+  try {
+    cache.remove(CACHE_KEY_GUESTBOOK_DAY_PREFIX + attendanceDate);
+  } catch (err) {}
+}
+
+function addParticipantToGuestbookDayCache(attendanceDate, participantName, birthDate) {
+  const cache = getScriptCacheSafe();
+  if (!cache || !attendanceDate || !participantName || !birthDate) return;
+  const cacheKey = CACHE_KEY_GUESTBOOK_DAY_PREFIX + attendanceDate;
+  try {
+    const raw = cache.get(cacheKey);
+    if (!raw) return;
+    const map = JSON.parse(raw);
+    if (map && typeof map === 'object') {
+      map[participantName + '|' + birthDate] = 1;
+      const serialized = JSON.stringify(map);
+      if (serialized.length < 90000) {
+        cache.put(cacheKey, serialized, CACHE_TTL_GUESTBOOK_DAY_SEC);
+      }
+    }
+  } catch (err) {}
+}
+
 /**
- * 당일 방명록 선접수 여부 확인 (최소 범위 2~8열만 조회: 방문날짜[0] + 성명[4] + 생년월일[6])
+ * 당일 방명록 선접수 여부 확인 (CacheService 5분 캐시 우선 -> 미스 시 최소 범위 2~8열만 조회)
  */
 function hasParticipantSignedGuestbook(attendanceDate, participantName, birthDate) {
+  const lookupKey = participantName + '|' + birthDate;
+  const cache = getScriptCacheSafe();
+  const cacheKey = CACHE_KEY_GUESTBOOK_DAY_PREFIX + attendanceDate;
+
+  if (cache) {
+    try {
+      const cachedRaw = cache.get(cacheKey);
+      if (cachedRaw) {
+        const cachedMap = JSON.parse(cachedRaw);
+        if (cachedMap && typeof cachedMap === 'object') {
+          if (cachedMap[lookupKey] === 1) return true;
+          // 캐시 미등록 시에도 방금 등록된 건 누락 방지를 위해 캐시가 최신인 경우 바로 false 반환
+          return false;
+        }
+      }
+    } catch (err) {}
+  }
+
   const gbSheet = getOrCreateSheet(SHEET_GUESTBOOK, GUESTBOOK_HEADERS);
   const lastRow = gbSheet.getLastRow();
-  if (lastRow < 2) return false;
+  const dayMap = {};
 
-  // 2열(방문날짜) ~ 8열(생년월일) 7개 열만 최소 범위 읽기
-  const rows = gbSheet.getRange(2, 2, lastRow - 1, 7).getDisplayValues();
-  for (var i = 0; i < rows.length; i++) {
-    var row = rows[i];
-    var existingDate = normalizeDateToYyyyMmDd(row[0], String(row[0] || '').trim());
-    var existingName = String(row[4] || '').trim();
-    var existingBirth = normalizeDateToYyyyMmDd(row[6], String(row[6] || '').trim());
-    if (
-      existingDate === attendanceDate &&
-      existingName === participantName &&
-      existingBirth === birthDate
-    ) {
-      return true;
+  if (lastRow >= 2) {
+    // 2열(방문날짜) ~ 8열(생년월일) 7개 열만 최소 범위 읽기
+    const rows = gbSheet.getRange(2, 2, lastRow - 1, 7).getDisplayValues();
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var existingDate = normalizeDateToYyyyMmDd(row[0], String(row[0] || '').trim());
+      if (existingDate === attendanceDate) {
+        var existingName = String(row[4] || '').trim();
+        var existingBirth = normalizeDateToYyyyMmDd(row[6], String(row[6] || '').trim());
+        if (existingName && existingBirth) {
+          dayMap[existingName + '|' + existingBirth] = 1;
+        }
+      }
     }
   }
-  return false;
+
+  if (cache) {
+    try {
+      const serialized = JSON.stringify(dayMap);
+      if (serialized.length < 90000) {
+        cache.put(cacheKey, serialized, CACHE_TTL_GUESTBOOK_DAY_SEC);
+      }
+    } catch (err) {}
+  }
+
+  return dayMap[lookupKey] === 1;
 }
 
 function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFlag) {
@@ -1034,6 +1173,7 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
         youthCategory,
         organizationName,
         privacyConsentMark,
+        REGISTRATION_SOURCE_QR,
       ]
     : [
         seqNumber,
@@ -1049,11 +1189,15 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
         organizationName,
         privacyConsentMark,
         materialConsentMark,
+        REGISTRATION_SOURCE_QR,
       ];
 
   const targetRange = sheet.getRange(nextRow, 1, 1, targetHeaders.length);
   targetRange.setNumberFormat('@');
   targetRange.setValues([newRow]);
+  if (isGuestbook) {
+    addParticipantToGuestbookDayCache(attendanceDate, participantName, birthDate);
+  }
 
   return createJsonResponse({
     status: 'success',
@@ -1074,6 +1218,7 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
       organizationName: organizationName,
       privacyConsent: privacyConsentMark,
       materialConsent: materialConsentMark,
+      registrationSource: REGISTRATION_SOURCE_QR,
     },
   });
 }
@@ -1083,15 +1228,12 @@ function handleRegisterSubmission(payload, serverNow, boothRecord, isGuestbookFl
 // ============================================================================
 
 function getBoothListArray() {
-  const sheet = getOrCreateSheet(SHEET_BOOTHS, BOOTH_HEADERS);
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return [];
-
-  const values = sheet.getRange(2, 1, lastRow - 1, BOOTH_HEADERS.length).getDisplayValues();
+  const map = getCachedBoothsMap();
+  const codes = Object.keys(map);
   const list = [];
-  for (var i = values.length - 1; i >= 0; i--) {
-    if (String(values[i][1] || '').trim()) {
-      list.push(rowToBoothObject(values[i]));
+  for (var i = codes.length - 1; i >= 0; i--) {
+    if (map[codes[i]]) {
+      list.push(map[codes[i]]);
     }
   }
   return list;
@@ -1113,6 +1255,7 @@ function rowToGuestbookEntry(row, rowIndex) {
     youthCategory: String(row[9] || '').trim(),
     organizationName: String(row[10] || '').trim(),
     privacyConsent: formatConsentMark(row[11]),
+    registrationSource: String(row[12] || '').trim(),
   };
 }
 
@@ -1133,6 +1276,7 @@ function rowToBoothAttendanceEntry(row, sheetName, rowIndex) {
     organizationName: String(row[10] || '').trim(),
     privacyConsent: formatConsentMark(row[11]),
     materialConsent: formatConsentMark(row[12]),
+    registrationSource: String(row[13] || '').trim(),
   };
 }
 
@@ -1374,11 +1518,13 @@ function handleUpdateGuestbookEntry(payload, serverNow) {
     validated.youthCategory,
     validated.organizationName,
     newPrivacyConsent,
+    String(originalRow[12] || '').trim(),
   ];
 
   const gbRange = gbSheet.getRange(rowIndex, 1, 1, GUESTBOOK_HEADERS.length);
   gbRange.setNumberFormat('@');
   gbRange.setValues([updatedGbRow]);
+  invalidateGuestbookDayCache(originalDate);
 
   // 기존에 이미 기록된 모든 부스 출석부(출석_*) 시트에서 해당 참가자 정보 일괄 동기화
   var syncedCount = 0;
@@ -1466,8 +1612,10 @@ function handleDeleteGuestbookEntry(payload) {
     });
   }
 
+  const deletedDate = normalizeDateToYyyyMmDd(currentRow[1], String(currentRow[1] || '').trim());
   gbSheet.deleteRow(rowIndex);
   renumberSheetSequenceColumn(gbSheet);
+  invalidateGuestbookDayCache(deletedDate);
 
   return createJsonResponse({
     status: 'success',
@@ -1567,6 +1715,7 @@ function handleUpdateBoothEntry(payload, serverNow) {
     validated.organizationName,
     newPrivacyConsent,
     newMaterialConsent,
+    String(originalRow[13] || '').trim(),
   ];
 
   const targetRange = sheet.getRange(rowIndex, 1, 1, ATTENDANCE_HEADERS.length);
@@ -1626,6 +1775,311 @@ function handleDeleteBoothEntry(payload) {
   return createJsonResponse({
     status: 'success',
     message: '부스 출석 기록이 삭제되었습니다.',
+  });
+}
+
+// ============================================================================
+// 관리자 현장 수기 등록 API (활성화 시각 openTime 우회 · 등록경로='관리자수기')
+// ============================================================================
+
+function resolveDefaultGuestbookMeta(payload) {
+  const reqCode = String((payload && payload.boothCode) || '').trim();
+  const reqName = String((payload && payload.boothName) || '').trim();
+  if (reqCode && reqCode.indexOf(CODE_PREFIX) === 0 && reqName) {
+    return { code: reqCode, boothName: reqName };
+  }
+
+  const booths = getBoothListArray();
+  for (var i = 0; i < booths.length; i++) {
+    if (normalizeQrType(booths[i].qrType) === 'guestbook' && booths[i].code) {
+      return {
+        code: booths[i].code,
+        boothName: booths[i].boothName || DEFAULT_MANUAL_GUESTBOOK_NAME,
+      };
+    }
+  }
+
+  return {
+    code: DEFAULT_MANUAL_GUESTBOOK_CODE,
+    boothName: DEFAULT_MANUAL_GUESTBOOK_NAME,
+  };
+}
+
+/**
+ * 관리자 방명록 수기 등록
+ * - 관리자 PIN 인증을 통과했으므로 openTime 제한 우회
+ * - 서버 KST 기준 날짜(yyyy-mm-dd), 시간(HH:mm:ss), 생년월일(yyyy-mm-dd), 청년여부 자동 계산
+ * - 등록경로 열에 '관리자수기' 기록
+ * - 이후 참가자가 본인 휴대폰으로 부스 QR을 스캔해도 당일 방명록 선접수자로 정상 인식됨
+ */
+function handleAdminRegisterGuestbook(payload, serverNow) {
+  const nameCheck = validateParticipantName(payload.participantName);
+  if (!nameCheck.valid) {
+    return createJsonResponse({ status: 'error', message: nameCheck.message });
+  }
+  const participantName = nameCheck.cleanedName;
+
+  const gender = normalizeGender(payload.gender);
+  if (ALLOWED_GENDERS.indexOf(gender) === -1) {
+    return createJsonResponse({ status: 'error', message: '성별(여/남)을 선택해주세요.' });
+  }
+
+  const birthDate = normalizeBirthDateToYyyyMmDd(payload.birthDate);
+  if (!birthDate) {
+    return createJsonResponse({
+      status: 'error',
+      message: '올바른 생년월일(6자리 YYMMDD 또는 yyyy-mm-dd)을 입력해주세요.',
+    });
+  }
+
+  const youthCategory = String(payload.youthCategory || '').trim();
+  if (ALLOWED_YOUTH_CATEGORIES.indexOf(youthCategory) === -1) {
+    return createJsonResponse({
+      status: 'error',
+      message: '광주시 청년 구분(거주/재직/재학/활동/기관/단체)을 선택해주세요.',
+    });
+  }
+
+  const organizationName =
+    youthCategory === ORG_CATEGORY_VALUE ? String(payload.organizationName || '').trim() : '';
+  if (youthCategory === ORG_CATEGORY_VALUE && !organizationName) {
+    return createJsonResponse({
+      status: 'error',
+      message: '소속 기관 또는 단체명을 입력해주세요.',
+    });
+  }
+
+  const privacyConsentMark = formatConsentMark(payload.privacyConsent);
+  if (privacyConsentMark !== 'O') {
+    return createJsonResponse({
+      status: 'error',
+      message: '개인정보 수집·이용 동의 확인이 필요합니다.',
+    });
+  }
+
+  const now = serverNow || new Date();
+  const attendanceDate = Utilities.formatDate(now, TIMEZONE, 'yyyy-MM-dd');
+  const attendanceTime = Utilities.formatDate(now, TIMEZONE, 'HH:mm:ss');
+  const currentYear = Number(Utilities.formatDate(now, TIMEZONE, 'yyyy'));
+  const youthStatus = calculateYouthStatus(birthDate, currentYear);
+
+  const gbMeta = resolveDefaultGuestbookMeta(payload);
+  const gbSheet = getOrCreateSheet(SHEET_GUESTBOOK, GUESTBOOK_HEADERS);
+  const lastRow = gbSheet.getLastRow();
+  const allowDuplicate = Boolean(payload.allowDuplicate);
+
+  if (!allowDuplicate && lastRow >= 2) {
+    const existingRows = gbSheet.getRange(2, 2, lastRow - 1, 7).getDisplayValues();
+    for (var i = 0; i < existingRows.length; i++) {
+      var row = existingRows[i];
+      var existingDate = normalizeDateToYyyyMmDd(row[0], String(row[0] || '').trim());
+      var existingName = String(row[4] || '').trim();
+      var existingBirth = normalizeDateToYyyyMmDd(row[6], String(row[6] || '').trim());
+      if (
+        existingDate === attendanceDate &&
+        existingName === participantName &&
+        existingBirth === birthDate
+      ) {
+        return createJsonResponse({
+          status: 'duplicate',
+          isDuplicate: true,
+          canOverride: true,
+          message: ERROR_MSG_DUPLICATE_GUESTBOOK,
+        });
+      }
+    }
+  }
+
+  const nextRow = gbSheet.getLastRow() + 1;
+  const seqNumber = String(nextRow - 1);
+  const newRow = [
+    seqNumber,
+    attendanceDate,
+    attendanceTime,
+    gbMeta.code,
+    gbMeta.boothName,
+    participantName,
+    gender,
+    birthDate,
+    youthStatus,
+    youthCategory,
+    organizationName,
+    privacyConsentMark,
+    REGISTRATION_SOURCE_MANUAL,
+  ];
+
+  const targetRange = gbSheet.getRange(nextRow, 1, 1, GUESTBOOK_HEADERS.length);
+  targetRange.setNumberFormat('@');
+  targetRange.setValues([newRow]);
+  addParticipantToGuestbookDayCache(attendanceDate, participantName, birthDate);
+
+  return createJsonResponse({
+    status: 'success',
+    message: '[' + participantName + '] 방명록 수기 등록이 완료되었습니다.',
+    data: {
+      entry: rowToGuestbookEntry(newRow, nextRow),
+    },
+  });
+}
+
+/**
+ * 관리자 부스 출석 수기 등록
+ * - 관리자 PIN 인증을 통과했으므로 openTime 제한 우회
+ * - 당일 방명록 미접수 여부 및 해당 부스 중복 참여 여부를 일반 QR과 동일하게 검증
+ * - 현장 스태프 예외 승인(allowWithoutGuestbook / allowDuplicate) 시 우회 등록 허용
+ * - 등록경로 열에 '관리자수기' 기록
+ */
+function handleAdminRegisterBoothAttendance(payload, serverNow) {
+  const requestedCode = String(payload.boothCode || '').trim();
+  const boothRecord = requestedCode ? findBoothByCode(requestedCode) : null;
+  const boothCode = String((boothRecord && boothRecord.code) || requestedCode).trim();
+  const boothName = String((boothRecord && boothRecord.boothName) || payload.boothName || '').trim();
+
+  if (!boothName) {
+    return createJsonResponse({
+      status: 'error',
+      message: '출석을 등록할 부스를 선택해주세요.',
+    });
+  }
+
+  const nameCheck = validateParticipantName(payload.participantName);
+  if (!nameCheck.valid) {
+    return createJsonResponse({ status: 'error', message: nameCheck.message });
+  }
+  const participantName = nameCheck.cleanedName;
+
+  const gender = normalizeGender(payload.gender);
+  if (ALLOWED_GENDERS.indexOf(gender) === -1) {
+    return createJsonResponse({ status: 'error', message: '성별(여/남)을 선택해주세요.' });
+  }
+
+  const birthDate = normalizeBirthDateToYyyyMmDd(payload.birthDate);
+  if (!birthDate) {
+    return createJsonResponse({
+      status: 'error',
+      message: '올바른 생년월일(6자리 YYMMDD 또는 yyyy-mm-dd)을 입력해주세요.',
+    });
+  }
+
+  const youthCategory = String(payload.youthCategory || '').trim();
+  if (ALLOWED_YOUTH_CATEGORIES.indexOf(youthCategory) === -1) {
+    return createJsonResponse({
+      status: 'error',
+      message: '광주시 청년 구분(거주/재직/재학/활동/기관/단체)을 선택해주세요.',
+    });
+  }
+
+  const organizationName =
+    youthCategory === ORG_CATEGORY_VALUE ? String(payload.organizationName || '').trim() : '';
+  if (youthCategory === ORG_CATEGORY_VALUE && !organizationName) {
+    return createJsonResponse({
+      status: 'error',
+      message: '소속 기관 또는 단체명을 입력해주세요.',
+    });
+  }
+
+  const privacyConsentMark = formatConsentMark(payload.privacyConsent);
+  if (privacyConsentMark !== 'O') {
+    return createJsonResponse({
+      status: 'error',
+      message: '개인정보 수집·이용 동의 확인이 필요합니다.',
+    });
+  }
+
+  const materialConsentMark = formatConsentMark(payload.materialConsent);
+  if (materialConsentMark !== 'O') {
+    return createJsonResponse({
+      status: 'error',
+      message: '프로그램 체험 재료 수령 동의 확인이 필요합니다.',
+    });
+  }
+
+  const now = serverNow || new Date();
+  const attendanceDate = Utilities.formatDate(now, TIMEZONE, 'yyyy-MM-dd');
+  const attendanceTime = Utilities.formatDate(now, TIMEZONE, 'HH:mm:ss');
+  const currentYear = Number(Utilities.formatDate(now, TIMEZONE, 'yyyy'));
+  const youthStatus = calculateYouthStatus(birthDate, currentYear);
+
+  // 1) 당일 방명록 선접수 여부 체크 (스태프 예외 승인 시 우회 허용)
+  const allowWithoutGuestbook = Boolean(payload.allowWithoutGuestbook);
+  const hasGuestbook = hasParticipantSignedGuestbook(attendanceDate, participantName, birthDate);
+  if (!hasGuestbook && !allowWithoutGuestbook) {
+    return createJsonResponse({
+      status: 'guestbook_required',
+      canOverride: true,
+      message: ERROR_MSG_GUESTBOOK_REQUIRED,
+    });
+  }
+
+  // 2) 대상 부스 시트 조회 및 중복 참여 여부 체크 (스태프 예외 승인 시 우회 허용)
+  const requestedSheetName = String(payload.sheetName || '').trim();
+  const targetSheetName =
+    requestedSheetName && requestedSheetName.indexOf(PROGRAM_SHEET_PREFIX) === 0
+      ? requestedSheetName
+      : buildProgramSheetName(boothName, boothCode);
+  const sheet = getOrCreateSheet(targetSheetName, ATTENDANCE_HEADERS);
+  const lastRow = sheet.getLastRow();
+  const allowDuplicate = Boolean(payload.allowDuplicate);
+
+  if (!allowDuplicate && lastRow >= 2) {
+    const existingRows = sheet.getRange(2, 2, lastRow - 1, 7).getDisplayValues();
+    for (var i = 0; i < existingRows.length; i++) {
+      var row = existingRows[i];
+      var existingDate = normalizeDateToYyyyMmDd(row[0], String(row[0] || '').trim());
+      var existingBoothCode = String(row[2] || '').trim();
+      var existingName = String(row[4] || '').trim();
+      var existingBirth = normalizeDateToYyyyMmDd(row[6], String(row[6] || '').trim());
+      var sameBooth = boothCode ? existingBoothCode === boothCode || !existingBoothCode : true;
+      if (
+        sameBooth &&
+        existingDate === attendanceDate &&
+        existingName === participantName &&
+        existingBirth === birthDate
+      ) {
+        return createJsonResponse({
+          status: 'duplicate',
+          isDuplicate: true,
+          canOverride: true,
+          message: ERROR_MSG_DUPLICATE_BOOTH,
+        });
+      }
+    }
+  }
+
+  const nextRow = sheet.getLastRow() + 1;
+  const seqNumber = String(nextRow - 1);
+  const newRow = [
+    seqNumber,
+    attendanceDate,
+    attendanceTime,
+    boothCode,
+    boothName,
+    participantName,
+    gender,
+    birthDate,
+    youthStatus,
+    youthCategory,
+    organizationName,
+    privacyConsentMark,
+    materialConsentMark,
+    REGISTRATION_SOURCE_MANUAL,
+  ];
+
+  const targetRange = sheet.getRange(nextRow, 1, 1, ATTENDANCE_HEADERS.length);
+  targetRange.setNumberFormat('@');
+  targetRange.setValues([newRow]);
+
+  var suffixNotes = [];
+  if (!hasGuestbook && allowWithoutGuestbook) suffixNotes.push('방명록 미접수 예외');
+  if (allowDuplicate) suffixNotes.push('중복 예외');
+  var noteText = suffixNotes.length > 0 ? ' (' + suffixNotes.join(', ') + ')' : '';
+
+  return createJsonResponse({
+    status: 'success',
+    message: '[' + boothName + '] ' + participantName + '님 부스 출석 수기 등록이 완료되었습니다.' + noteText,
+    data: {
+      entry: rowToBoothAttendanceEntry(newRow, targetSheetName, nextRow),
+    },
   });
 }
 

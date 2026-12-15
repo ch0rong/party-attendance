@@ -3,35 +3,9 @@
    부스별 출석부 QR 웹 애플리케이션 공통 스타일시트 (style.css)
    ========================================================================== */
 
-@font-face {
-  font-family: 'NEXONFootballGothic';
-  src:
-    url('./assets/fonts/NEXON Football Gothic L.otf') format('opentype'),
-    url('./assets/fonts/NEXONFootballGothicL.woff2') format('woff2'),
-    url('./assets/fonts/NEXONFootballGothicL.woff') format('woff'),
-    url('./assets/fonts/NEXONFootballGothicL.ttf') format('truetype'),
-    url('./assets/fonts/NEXONFootballGothicL.otf') format('opentype');
-  font-weight: 300;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'NEXONFootballGothic';
-  src:
-    url('./assets/fonts/NEXON Football Gothic B.otf') format('opentype'),
-    url('./assets/fonts/NEXONFootballGothicB.woff2') format('woff2'),
-    url('./assets/fonts/NEXONFootballGothicB.woff') format('woff'),
-    url('./assets/fonts/NEXONFootballGothicB.ttf') format('truetype'),
-    url('./assets/fonts/NEXONFootballGothicB.otf') format('opentype');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
 /* CSS Variables */
 :root {
-  --font-main: 'NEXONFootballGothic', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  --font-main: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', Roboto, sans-serif;
 
   --color-bg: #f4f6fa;
   --color-surface: #ffffff;
@@ -92,7 +66,7 @@ body {
   min-height: -webkit-fill-available;
   min-height: 100dvh;
   font-family: var(--font-main);
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.5;
   color: var(--color-text);
   background-color: var(--color-bg);
@@ -638,9 +612,143 @@ textarea {
 
 /* Completion Screen (강사 확인용 강조 화면) */
 .complete-card {
+  position: relative;
+  overflow: hidden;
   padding: 24px 18px;
   border: 2px solid var(--color-success-border);
   background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 34%);
+}
+
+.complete-card > *:not(.complete-watermark-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+.complete-watermark-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background-repeat: repeat;
+  background-position: center;
+  transform: translateZ(0);
+  will-change: transform;
+  contain: strict;
+}
+
+/* 1. 실시간 라이브 인증 박스 (실시간 시계 + 움직이는 인증 바) */
+.live-auth-box {
+  margin-top: 12px;
+  padding: 13px 14px 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  border: 1.5px solid #334155;
+  color: #ffffff;
+  text-align: center;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+}
+
+.live-auth-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.live-auth-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background-color: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  color: #6ee7b7;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.live-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #34d399;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.85);
+  animation: livePulse 1.3s ease-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes livePulse {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.85);
+  }
+  70% {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 8px rgba(52, 211, 153, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+  }
+}
+
+.live-auth-date {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-auth-clock {
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  margin: 2px 0 9px;
+  text-shadow: 0 2px 10px rgba(52, 211, 153, 0.28);
+}
+
+.live-auth-motion-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: rgba(148, 163, 184, 0.24);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.live-auth-motion-bar {
+  position: absolute;
+  top: 0;
+  left: -38%;
+  width: 38%;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, #38bdf8 0%, #34d399 50%, #a78bfa 100%);
+  animation: liveSweep 1.9s linear infinite;
+}
+
+@keyframes liveSweep {
+  0% {
+    left: -38%;
+  }
+  100% {
+    left: 100%;
+  }
+}
+
+.live-auth-hint {
+  margin: 0;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+  word-break: keep-all;
 }
 
 .already-badge {
@@ -2476,6 +2584,226 @@ body.modal-open {
   gap: 8px;
 }
 
+.edit-modal-footer--end {
+  justify-content: flex-end;
+}
+
+/* 수기 등록 모달 & 방명록 참가자 자동완성 */
+.manual-modal-dialog {
+  max-width: 500px;
+}
+
+.manual-consent-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+}
+
+.manual-consent-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.83rem;
+  color: var(--color-text);
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+}
+
+.manual-consent-check input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.manual-consent-check strong {
+  color: var(--color-primary);
+}
+
+.autocomplete-wrap {
+  position: relative;
+}
+
+.autocomplete-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 41px;
+  padding: 4px 8px 4px 11px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 10px;
+  background-color: var(--color-surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.autocomplete-input-row:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-ring);
+}
+
+.autocomplete-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 0.88rem;
+  color: var(--color-text);
+  padding: 4px 0;
+}
+
+.autocomplete-input::placeholder {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+}
+
+.autocomplete-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 210px;
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.autocomplete-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 12px;
+  border: none;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.autocomplete-item:last-child {
+  border-bottom: none;
+}
+
+.autocomplete-item:hover,
+.autocomplete-item:focus-visible {
+  background-color: #eff6ff;
+  outline: none;
+}
+
+.autocomplete-item-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.autocomplete-item-sub {
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
+}
+
+.autocomplete-empty {
+  padding: 12px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.selected-guest-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.selected-guest-clear-btn {
+  border: 1px solid #6ee7b7;
+  background-color: #ffffff;
+  color: #065f46;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.selected-guest-clear-btn:hover {
+  background-color: #d1fae5;
+}
+
+.manual-check-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.manual-check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.manual-check-pill--ok {
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.manual-check-pill--warn {
+  background-color: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.manual-check-pill--danger {
+  background-color: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+}
+
+.badge--manual {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background-color: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.68rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
 /* Footer */
 .site-footer {
   height: calc(20px + env(safe-area-inset-bottom, 0px));
@@ -2826,5 +3154,140 @@ body.modal-open {
   .page-checkin .consent-modal-actions .btn {
     min-height: 48px;
     font-size: 0.96rem;
+  }
+}
+
+/* ==========================================================================
+   출석 완료 화면 전용 캡쳐·인쇄·무단 복제 방지 보호 스타일
+   (html.is-capture-guard-active 활성화 시에만 적용)
+   ========================================================================== */
+html.is-capture-guard-active body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.is-capture-guard-active input,
+html.is-capture-guard-active textarea,
+html.is-capture-guard-active select,
+html.is-capture-guard-active [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+html.is-capture-guard-active img,
+html.is-capture-guard-active canvas {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+
+html.is-capture-shielded body > *:not(#captureShieldOverlay) {
+  visibility: hidden !important;
+}
+
+.capture-shield-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background-color: #0f172a;
+  color: #ffffff;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateZ(0);
+  will-change: opacity;
+  contain: strict;
+}
+
+.capture-shield-overlay.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.page-security-watermark {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+  background-repeat: repeat;
+  background-position: center;
+  transform: translateZ(0);
+  will-change: transform;
+  contain: strict;
+}
+
+.page-security-watermark.hidden {
+  display: none !important;
+}
+
+.capture-shield-card {
+  max-width: 360px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 28px 22px;
+  border-radius: 18px;
+  background-color: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.capture-shield-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+.capture-shield-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.capture-shield-desc {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+  word-break: keep-all;
+}
+
+@media print {
+  html.is-capture-guard-active,
+  html.is-capture-guard-active body {
+    background: #ffffff !important;
+  }
+
+  html.is-capture-guard-active body > * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  html.is-capture-guard-active body::after {
+    content: '보안 정책에 따라 출석 완료 화면은 인쇄 및 PDF 저장이 제한되어 있습니다.';
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 32px;
+    font-size: 18px;
+    font-weight: 700;
+    color: #0f172a;
+    text-align: center;
   }
 }

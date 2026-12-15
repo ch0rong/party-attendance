@@ -341,6 +341,9 @@
 
     <!-- 5. 최초 출석 완료 및 강사 확인 화면 (신규 등록 성공 시에만 노출) -->
     <section id="completeSection" class="card state-card complete-card hidden" aria-live="polite">
+      <!-- 출석 시간·성명 대각선 워터마크 오버레이 -->
+      <div id="completeWatermarkLayer" class="complete-watermark-layer hidden" aria-hidden="true"></div>
+
       <div class="state-icon state-icon--success state-icon--lg" aria-hidden="true">
         <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="20 6 9 17 4 12"></polyline>
@@ -353,6 +356,22 @@
         <h1 id="completeCalloutTitle" class="instructor-callout-title">
           출석이 완료되었습니다.<br />현장 강사님께 이 화면을 보여주세요.
         </h1>
+      </div>
+
+      <!-- 1. 실시간 라이브 인증 시계 & 움직이는 인증 바 (캡쳐 위조 즉시 판별) -->
+      <div id="liveAuthBox" class="live-auth-box" aria-label="실시간 화면 인증">
+        <div class="live-auth-top">
+          <span class="live-auth-pill">
+            <span class="live-pulse-dot" aria-hidden="true"></span>
+            <span>LIVE 실시간 화면</span>
+          </span>
+          <span id="liveAuthDateText" class="live-auth-date">----.--.-- (KST)</span>
+        </div>
+        <div id="liveAuthClock" class="live-auth-clock">--:--:--</div>
+        <div class="live-auth-motion-track" aria-hidden="true">
+          <div class="live-auth-motion-bar"></div>
+        </div>
+        <p class="live-auth-hint">실시간 시각과 인증 바가 움직이는 화면만 인정됩니다 (캡쳐본 불가)</p>
       </div>
 
       <div class="summary-box summary-box--complete">
@@ -430,6 +449,7 @@
 
   <footer class="site-footer site-footer--compact" aria-hidden="true"></footer>
 
+  <script src="./capture-guard.js" defer></script>
   <script src="./config.js" defer onerror="void 0"></script>
   <script src="./app.js" defer></script>
 </body>
