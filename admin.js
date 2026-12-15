@@ -2032,6 +2032,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const gbStatGenderRatio = document.getElementById('gbStatGenderRatio');
   const gbStatGenderDetail = document.getElementById('gbStatGenderDetail');
   const gbFilteredCount = document.getElementById('gbFilteredCount');
+  const gbCopyTableBtn = document.getElementById('gbCopyTableBtn');
+  const gbExportExcelBtn = document.getElementById('gbExportExcelBtn');
   const gbSearchBox = document.getElementById('gbSearchBox');
   const gbSearchInput = document.getElementById('gbSearchInput');
   const gbSearchKbdHint = document.getElementById('gbSearchKbdHint');
@@ -2992,15 +2994,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function renderGuestbookTable() {
+  function getFilteredGuestbookEntries() {
     const rawQuery = gbSearchInput.value.trim();
-    const tokens = tokenizeSearchQuery(rawQuery);
-
     const sorted = sortEntriesNewestFirst(cachedGuestbookEntries);
-    const filtered = sorted.filter((item) => {
+    return sorted.filter((item) => {
       if (rawQuery && !matchesParticipantSearch(item, rawQuery, false)) return false;
       return true;
     });
+  }
+
+  function renderGuestbookTable() {
+    const rawQuery = gbSearchInput.value.trim();
+    const tokens = tokenizeSearchQuery(rawQuery);
+    const filtered = getFilteredGuestbookEntries();
 
     updateQuickSearchControls(
       {
@@ -3014,6 +3020,8 @@ document.addEventListener('DOMContentLoaded', () => {
     );
 
     gbFilteredCount.textContent = `표시 중 ${filtered.length}명 / 전체 ${cachedGuestbookEntries.length}명`;
+    if (gbExportExcelBtn) gbExportExcelBtn.disabled = filtered.length === 0;
+    if (gbCopyTableBtn) gbCopyTableBtn.disabled = filtered.length === 0;
     gbTableBody.innerHTML = '';
 
     if (filtered.length === 0) {
@@ -3377,6 +3385,56 @@ document.addEventListener('DOMContentLoaded', () => {
       tr.appendChild(tdMaterial);
       tr.appendChild(tdAction);
       boothTableBody.appendChild(tr);
+    });
+  }
+
+  function downloadGuestbookExcel() {
+    const filtered = getFilteredGuestbookEntries();
+    if (filtered.length === 0) {
+      alert('다운로드할 방명록 명단이 없습니다.');
+      return;
+    }
+
+    const hasSearchFilter = Boolean(gbSearchInput.value.trim());
+    const sheetLabel = hasSearchFilter ? '방명록_검색결과' : '방명록명단';
+    const xlsxBytes = buildBoothExportXlsxBytes(filtered, sheetLabel);
+    const blob = new Blob([xlsxBytes], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const datePart = formatKstDateTimeNow().split(' ')[0] || DEFAULT_EVENT_DATE;
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${sheetLabel}_${datePart}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    showDashboardFeedback(
+      `[${hasSearchFilter ? '방명록 검색 결과' : '방명록 전체'}] ${filtered.length}명 엑셀 파일(.xlsx)을 다운로드했습니다. (연번/성별/생년월일/광주시 청년구분/이름)`,
+      'success'
+    );
+  }
+
+  if (gbExportExcelBtn) {
+    gbExportExcelBtn.addEventListener('click', downloadGuestbookExcel);
+  }
+
+  if (gbCopyTableBtn) {
+    gbCopyTableBtn.addEventListener('click', async () => {
+      const filtered = getFilteredGuestbookEntries();
+      if (filtered.length === 0) return;
+      const tsv = buildBoothExportTsvContent(filtered);
+      const copied = await copyTextWithFeedback(tsv, gbCopyTableBtn);
+      if (copied) {
+        const hasSearchFilter = Boolean(gbSearchInput.value.trim());
+        showDashboardFeedback(
+          `[${hasSearchFilter ? '방명록 검색 결과' : '방명록 전체'}] ${filtered.length}명 표 내용을 복사했습니다. 엑셀 시트에 바로 붙여넣기(Ctrl+V) 하실 수 있습니다.`,
+          'info'
+        );
+      }
     });
   }
 

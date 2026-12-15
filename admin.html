@@ -443,11 +443,32 @@
             <div>
               <h2 class="card-title" style="margin-bottom: 2px;">방명록(입장 등록) 명단</h2>
               <p class="card-subtitle">
-                오타·생년월일·성별 수정 시 기존에 기록된 부스 출석부 정보도 함께 자동 동기화됩니다.
+                오타·생년월일·성별 수정 시 부스 출석부도 자동 동기화 · 연번/성별/생년월일/청년구분/이름 엑셀 추출 지원
               </p>
             </div>
             <div class="table-header-actions">
               <span id="gbFilteredCount" class="count-summary-badge">표시 중 0명</span>
+              <button
+                type="button"
+                id="gbCopyTableBtn"
+                class="btn btn--secondary btn--sm"
+                title="연번, 성별, 생년월일, 광주시 청년구분, 이름 순으로 복사 (엑셀 바로 붙여넣기)"
+              >
+                내용 복사
+              </button>
+              <button
+                type="button"
+                id="gbExportExcelBtn"
+                class="btn btn--excel btn--sm"
+                title="연번, 성별, 생년월일, 광주시 청년구분, 이름 엑셀(.xlsx) 다운로드"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>엑셀 다운로드</span>
+              </button>
               <button type="button" id="openManualGuestbookModalBtn" class="btn btn--primary btn--sm">
                 + 방명록 수기 등록
               </button>
