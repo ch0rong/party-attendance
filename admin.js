@@ -3922,7 +3922,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ==========================================================================
-  // 방명록 / 부스 출석부 PDF 다운로드 (화면 레이아웃 그대로 · 연번~동의 열만 출력)
+  // 방명록 / 부스 출석부 PDF 다운로드 (방문·출석일자만 표시 · 생년월일 빈칸 · 청년여부/기관·단체명 제외)
   // ==========================================================================
   const PDF_CDN_HTML2CANVAS =
     'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
@@ -4011,25 +4011,21 @@ document.addEventListener('DOMContentLoaded', () => {
       mode === 'guestbook'
         ? [
             { label: '연번', cls: 'col-num' },
-            { label: '방문일시', cls: '' },
+            { label: '방문일자', cls: '' },
             { label: '성명', cls: '' },
             { label: '성별', cls: 'col-center' },
-            { label: '생년월일', cls: '' },
-            { label: '청년여부', cls: '' },
+            { label: '생년월일', cls: 'col-birth' },
             { label: '광주시청년구분', cls: '' },
-            { label: '기관/단체명', cls: '' },
             { label: '동의', cls: 'col-center' },
           ]
         : [
             { label: '연번', cls: 'col-num' },
-            { label: '출석일시', cls: '' },
+            { label: '출석일자', cls: '' },
             { label: '부스명', cls: '' },
             { label: '성명', cls: '' },
             { label: '성별', cls: 'col-center' },
-            { label: '생년월일', cls: '' },
-            { label: '청년여부', cls: '' },
+            { label: '생년월일', cls: 'col-birth' },
             { label: '광주시청년구분', cls: '' },
-            { label: '기관/단체명', cls: '' },
             { label: '개인정보', cls: 'col-center' },
             { label: '재료수령', cls: 'col-center' },
           ];
@@ -4052,10 +4048,10 @@ document.addEventListener('DOMContentLoaded', () => {
     tdSeq.textContent = String(seqNumber);
     tr.appendChild(tdSeq);
 
-    const tdTime = document.createElement('td');
-    tdTime.className = 'cell-datetime';
-    tdTime.textContent = `${entry.attendanceDate} ${entry.attendanceTime}`.trim();
-    tr.appendChild(tdTime);
+    const tdDate = document.createElement('td');
+    tdDate.className = 'cell-datetime';
+    tdDate.textContent = String(entry.attendanceDate || '').trim() || '-';
+    tr.appendChild(tdDate);
 
     if (mode === 'booth') {
       const tdBooth = document.createElement('td');
@@ -4075,22 +4071,13 @@ document.addEventListener('DOMContentLoaded', () => {
     tr.appendChild(tdGender);
 
     const tdBirth = document.createElement('td');
-    tdBirth.className = 'cell-birth';
-    tdBirth.textContent = entry.birthDate || '-';
+    tdBirth.className = 'cell-birth col-birth';
+    tdBirth.textContent = '';
     tr.appendChild(tdBirth);
-
-    const tdYouth = document.createElement('td');
-    tdYouth.appendChild(createYouthStatusBadge(entry.youthStatus));
-    tr.appendChild(tdYouth);
 
     const tdCat = document.createElement('td');
     tdCat.appendChild(createCategoryBadge(entry.youthCategory));
     tr.appendChild(tdCat);
-
-    const tdOrg = document.createElement('td');
-    tdOrg.className = entry.organizationName ? 'cell-org' : 'cell-muted';
-    tdOrg.textContent = entry.organizationName || '-';
-    tr.appendChild(tdOrg);
 
     const tdPrivacy = document.createElement('td');
     tdPrivacy.className = 'col-center';

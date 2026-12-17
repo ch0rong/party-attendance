@@ -3517,6 +3517,11 @@ html.is-capture-shielded body > *:not(#captureShieldOverlay) {
   color: var(--color-text);
 }
 
+.pdf-export-table .col-birth {
+  width: 112px;
+  min-width: 112px;
+}
+
 .pdf-export-table .cell-birth {
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
